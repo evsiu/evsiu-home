@@ -1,0 +1,103 @@
+# evsiu Home: unit tests (:core), Android lint, signed release APK.
+# Signing: the SAME keystore as evsiu Media (evsiu/evsiu-cinema), because evsiu Media's HomeLinkProvider only answers
+# apps signed with its own key. Secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
+# ANDROID_KEY_PASSWORD (same values as in evsiu-cinema). Without them the APK is debug-signed and evsiu Home can't read
+# evsiu Media's settings, so a push to main without them fails on purpose.
+# Publishing: every push to main moves the rolling prerelease "home-latest" (assets evsiu-home.apk + SHA256SUMS-home);
+# tags v* make a versioned release. The box gets it from evsiu Media's server (/api/app/android/latest?engine=home),
+# which serves the file placed in its APK folder.
+# Version code = 1000 + run number: builds from the old evsiu-cinema repo went up to ~300, so new builds must count higher.
+name: evsiu Home app
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate the Gradle wrapper JAR
+        uses: gradle/actions/wrapper-validation@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Android SDK platform + build tools
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.2" "build-tools;36.0.0" > /dev/null
+      - name: Version
+        id: version
+        run: |
+          code=$((1000 + GITHUB_RUN_NUMBER))
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then name="${GITHUB_REF_NAME#v}"; else name="1.0.${GITHUB_RUN_NUMBER}"; fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          { echo "EVSIU_VERSION_NAME=$name"; echo "EVSIU_VERSION_CODE=$code"; } >> "$GITHUB_ENV"
+      - name: Release keystore from secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+              echo "::error::No ANDROID_KEYSTORE_BASE64 secret: a debug-signed evsiu Home can't talk to evsiu Media. Add the four signing secrets (same as evsiu-cinema)."
+              exit 1
+            fi
+            echo "::notice::No signing secrets (pull request): debug key."
+            exit 0
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          {
+            echo "EVSIU_KEYSTORE=$RUNNER_TEMP/release.jks"
+            echo "EVSIU_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "EVSIU_KEY_ALIAS=$KEY_ALIAS"
+            echo "EVSIU_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+      - name: Unit tests, lint, release APK
+        run: ./gradlew --no-daemon --stacktrace --continue :core:test :app:lintRelease :app:assembleRelease
+      - name: Collect the APK
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/evsiu-home-${{ steps.version.outputs.name }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk out/evsiu-home.apk
+          (cd out && sha256sum evsiu-home.apk > SHA256SUMS-home)
+      - uses: actions/upload-artifact@v6
+        with:
+          name: evsiu-home-apk
+          path: out/evsiu-home-*.apk
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: reports
+          path: |
+            app/build/reports/
+            core/build/reports/
+      - name: Publish (rolling home-latest on main, versioned on tags)
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="$GITHUB_REF_NAME"
+            gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "evsiu Home $tag" --notes "evsiu Home $tag"
+            gh release upload "$tag" "out/evsiu-home-${{ steps.version.outputs.name }}.apk" out/SHA256SUMS-home --clobber
+          else
+            tag=home-latest
+            git tag -f "$tag" "$GITHUB_SHA" && git push -f origin "refs/tags/$tag"
+            gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --prerelease --title "evsiu Home (latest build)" --notes "Rolling build from main."
+            gh release upload "$tag" out/evsiu-home.apk out/SHA256SUMS-home --clobber
+          fi
