@@ -12,12 +12,11 @@ class TrailerTest {
     @Test
     fun readyClipBecomesAnAbsoluteUrlOnOurServer() {
         val s = Trailer.parse("""{"ready":true,"kind":"youtube","state":"ready","url":"/api/preview/movie/tmdb-movie-1?t=abc","startSec":7.5,"endSec":52,"bars":{"top":0.12,"bottom":0.12,"left":0,"right":0}}""", server)
-        assertTrue(s is Trailer.Status.Ready)
-        s as Trailer.Status.Ready
-        assertEquals("$server/api/preview/movie/tmdb-movie-1?t=abc", s.url)
-        assertEquals(7.5, s.startSec)
-        assertEquals(52.0, s.endSec)
-        assertEquals(0.12f, s.bars[0])
+        val r = s as? Trailer.Status.Ready ?: error("not ready: $s")
+        assertEquals("$server/api/preview/movie/tmdb-movie-1?t=abc", r.url)
+        assertEquals(7.5, r.startSec)
+        assertEquals(52.0, r.endSec)
+        assertEquals(0.12f, r.bars[0])
     }
 
     @Test
