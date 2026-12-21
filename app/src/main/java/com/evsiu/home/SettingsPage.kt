@@ -58,14 +58,11 @@ class SettingsPage(
         left.addView(art, LinearLayout.LayoutParams(ui.px(380f), ui.px(380f)))
         left.addView(about, LinearLayout.LayoutParams(ui.px(620f), ui.px(200f)).apply { topMargin = ui.px(48f) })
         addView(left, LayoutParams(ui.px(860f), -1).apply { leftMargin = ui.px(60f); topMargin = ui.px(90f) })
-        list.setPadding(ui.px(40f), ui.px(190f), ui.px(40f), ui.px(90f))
+        list.setPadding(ui.px(40f), ui.px(120f), ui.px(40f), ui.px(120f))
         scroll.addView(list, LayoutParams(-1, -2))
         addView(scroll, LayoutParams(ui.px(960f), -1).apply { leftMargin = ui.px(920f) })
-        // the title keeps its place while rows scroll under it
-        addView(View(a).apply {
-            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xB3101014.toInt(), 0x80101014.toInt(), 0x00101014))
-        }, LayoutParams(-1, ui.px(180f)))
-        addView(title, LayoutParams(-1, -2).apply { topMargin = ui.px(70f) })
+        // the title stands over the picture, in the half that never scrolls, so no row can pass under it
+        addView(title, LayoutParams(ui.px(860f), -2).apply { leftMargin = ui.px(60f); topMargin = ui.px(120f) })
     }
 
     fun show() {
