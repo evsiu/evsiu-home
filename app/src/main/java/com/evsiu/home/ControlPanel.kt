@@ -28,7 +28,7 @@ import java.util.concurrent.ExecutorService
  *  - Device info: what the box, TV and soundbar really support (measured by evsiu Media, the same report its server logs).
  *  - Developer: the settings screens this firmware hides from its menus but still has (only ones that open here are listed).
  *    No app can switch network debugging on by itself; Android keeps that for the system.
- *  - Who's watching (switch profile now, ask on wake on/off).
+ *  - Who's watching (switch profile now, ask on wake on/off), Sleep, Sleep timer, Wi-Fi and network.
  *  - Screen saver (idle time, start now, the box's own screen saver settings), Settings, Choose home app.
  */
 class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: Float, private val media: MediaLink, private val io: ExecutorService, private val close: () -> Unit, private val saverNow: () -> Unit = {}, private val whoNow: () -> Unit = {}) {
@@ -123,6 +123,8 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
         // tvOS keeps the person switcher at the top of Control Center
         val first = row("Who's watching", "Switch to another evsiu Media profile") { close(); whoNow() }
         whoRow()
+        sleepRows()
+        row("Wi-Fi and network") { start(Intent(Settings.ACTION_WIFI_SETTINGS)) ?: start(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
         row("Device info", "Picture, sound and network, measured") { deviceInfo() }
         row("Developer", "Hidden settings this box still has") { developer() }
         dvRow()
@@ -244,6 +246,26 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
             val next = c[(c.indexOf(prefs.saverMin) + 1).mod(c.size)]
             prefs.saverMin = next
             r.text = "Screen saver\n" + com.evsiu.home.core.home.Aerials.label(next)
+        }
+    }
+
+    /** Sleep now (the box and, over HDMI-CEC, the TV) and the sleep timer, through the Zidoo's own service (Box.kt) */
+    private fun sleepRows() {
+        lateinit var now: TextView
+        now = row("Sleep", "The box and TV") {
+            io.execute {
+                val ok = Box.sleepNow()
+                if (!ok) a.runOnUiThread { now.text = "Sleep\nThe box didn't take it. Use the remote's power key" }
+            }
+        }
+        val prefs = HomePrefs(a)
+        // a timer already running: the first press turns it off; then 15, 30, 60, 90, 120 min
+        var min = if (prefs.sleepAt > System.currentTimeMillis()) com.evsiu.home.core.home.BoxPower.TIMER.last() else 0
+        lateinit var t: TextView
+        t = row("Sleep timer", com.evsiu.home.core.home.BoxPower.label(prefs.sleepAt, System.currentTimeMillis())) {
+            min = com.evsiu.home.core.home.BoxPower.next(min)
+            SleepTimer.set(a, min)
+            t.text = "Sleep timer\n" + com.evsiu.home.core.home.BoxPower.label(prefs.sleepAt, System.currentTimeMillis())
         }
     }
 

@@ -109,3 +109,28 @@ class WhoIsWatchingTest {
         assertEquals("evsiu://play/x", w.wrap("evsiu://play/x", "no good"))
     }
 }
+
+class BoxPowerTest {
+    private val p = com.evsiu.home.core.home.BoxPower
+
+    @Test
+    fun onlyStandbyGoesToTheLocalZidooService() {
+        assertEquals("http://127.0.0.1:9529/ZidooControlCenter/RemoteControl/sendkey?key=PowerOn.Standby", p.keyUrl(p.STANDBY))
+        assertEquals(null, p.keyUrl("PowerOn.Poweroff"))
+        assertEquals(null, p.keyUrl("PowerOn.Reboot"))
+        assertTrue(p.accepted("""{"status":200,"msg":"ok"}"""))
+        assertTrue(!p.accepted("""{"status":801}"""))
+        assertTrue(!p.accepted(null))
+    }
+
+    @Test
+    fun timerStepsAndLabels() {
+        assertEquals(15, p.next(0))
+        assertEquals(0, p.next(120))
+        assertEquals(15, p.next(7)) // an unknown value starts over
+        assertEquals("Off", p.label(0, 1000))
+        assertEquals("In 15 min", p.label(15 * 60_000L, 0))
+        assertEquals("In 1 h", p.label(60 * 60_000L, 0))
+        assertEquals("In 1 h 30 min", p.label(90 * 60_000L - 5_000, 0))
+    }
+}

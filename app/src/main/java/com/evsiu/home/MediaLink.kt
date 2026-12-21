@@ -61,6 +61,10 @@ class HomePrefs(context: Context) {
     var lastWho: String?
         get() = sp.getString("lastWho", null)
         set(v) = sp.edit().putString("lastWho", v).apply()
+    /** when the sleep timer puts the box to sleep (wall clock ms), 0 = off (Box.kt SleepTimer) */
+    var sleepAt: Long
+        get() = sp.getLong("sleepAt", 0L)
+        set(v) = sp.edit().putLong("sleepAt", v).apply()
     /** a pick evsiu Media has not been told about yet: handed over with the next link into it */
     var pendingWho: String?
         get() = sp.getString("pendingWho", null)

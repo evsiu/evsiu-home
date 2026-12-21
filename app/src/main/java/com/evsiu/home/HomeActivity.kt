@@ -126,7 +126,7 @@ class HomeActivity : TvActivity() {
         // key shuts it down fully, so a boot is its wake)
         val f = IntentFilter(Intent.ACTION_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(wake, f, RECEIVER_NOT_EXPORTED) else registerReceiver(wake, f)
-        if (SystemClock.elapsedRealtime() < BOOT_WAKE_MS) wokeAt = SystemClock.elapsedRealtime()
+        if (SystemClock.elapsedRealtime() < BOOT_WAKE_MS) { wokeAt = SystemClock.elapsedRealtime(); prefs.sleepAt = 0L } // a boot drops the sleep timer's alarm
     }
 
     override fun onResume() {

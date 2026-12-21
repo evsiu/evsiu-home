@@ -66,5 +66,9 @@
         <receiver
             android:name=".HomeInstallReceiver"
             android:exported="false" />
+        <!-- the sleep timer's alarm (Box.kt) -->
+        <receiver
+            android:name=".SleepReceiver"
+            android:exported="false" />
     </application>
 </manifest>
