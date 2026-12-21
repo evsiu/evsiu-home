@@ -1,45 +1,12 @@
 package com.evsiu.home
 
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.ColorFilter
-import android.graphics.Path
-import android.graphics.PixelFormat
-import android.graphics.RectF
-import android.graphics.drawable.Drawable
 import android.util.TypedValue
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
 import com.evsiu.home.core.home.AppEntry
 import com.evsiu.home.core.home.Dock
-
-/** a folder's tile picture: its first four apps' banners in a 2 x 2, rounded, on the tile's dark glass (tvOS draws a folder this way) */
-class FolderArt(private val kids: List<Drawable?>) : Drawable() {
-    private val clip = Path()
-    override fun draw(c: Canvas) {
-        val b = bounds
-        val pad = b.width() * 0.07f
-        val gap = b.width() * 0.035f
-        val w = (b.width() - pad * 2 - gap) / 2
-        val h = (b.height() - pad * 2 - gap) / 2
-        for ((i, d) in kids.take(4).withIndex()) {
-            if (d == null) continue
-            val x = b.left + pad + (i % 2) * (w + gap)
-            val y = b.top + pad + (i / 2) * (h + gap)
-            c.save()
-            clip.reset(); clip.addRoundRect(RectF(x, y, x + w, y + h), w * 0.08f, w * 0.08f, Path.Direction.CW)
-            c.clipPath(clip)
-            d.setBounds(x.toInt(), y.toInt(), (x + w).toInt(), (y + h).toInt())
-            d.draw(c)
-            c.restore()
-        }
-    }
-    override fun setAlpha(alpha: Int) {}
-    override fun setColorFilter(cf: ColorFilter?) {}
-    @Deprecated("Deprecated in Java")
-    override fun getOpacity() = PixelFormat.TRANSLUCENT
-}
 
 /**
  * An open folder: the frosted home screen behind, the folder's name, and its apps as the same tiles as Home, five to a row. OK opens
@@ -51,7 +18,7 @@ class FolderView(
     private val u: Float,
     name: String,
     apps: List<AppEntry>,
-    art: Map<String, Pair<Drawable?, Drawable?>>,
+    art: Map<String, TileArt>,
     private val open: (AppEntry) -> Unit,
     private val hold: (AppTile) -> Unit,
 ) : FrameLayout(context) {
@@ -71,8 +38,7 @@ class FolderView(
         val grid = FrameLayout(context).apply { clipChildren = false }
         addView(grid, LayoutParams(-1, -1).apply { topMargin = (300f * u).toInt() })
         for ((i, a) in apps.withIndex()) {
-            val (banner, icon) = art[a.pkg] ?: (null to null)
-            val t = AppTile(context, a, banner, icon, 22f * u)
+            val t = AppTile(context, a, art[a.pkg], 22f * u)
             t.setOnClickListener { open(a) }
             t.setOnLongClickListener { hold(t); true }
             t.onFocusChangeListener = OnFocusChangeListener { v, has -> (v as AppTile).focusChanged(has, 0) }
@@ -90,5 +56,8 @@ class FolderView(
         tiles.firstOrNull()?.requestFocus()
     }
 
-    fun hide(done: () -> Unit) = animate().alpha(0f).setDuration(200).withEndAction(done).start()
+    fun hide(done: () -> Unit) {
+        descendantFocusability = FOCUS_BLOCK_DESCENDANTS
+        animate().alpha(0f).setDuration(200).withEndAction(done).start()
+    }
 }

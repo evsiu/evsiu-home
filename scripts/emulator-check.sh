@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Drives evsiu Home with remote keys on an emulated TV and checks what the remote is on after every press (Demo.kt logs it).
+#   scripts/emulator-check.sh app-debug.apk OUT_DIR      (needs scripts/demo-server.py on the host's port 4320)
+set -uo pipefail
+apk="$1"; out="$2"; mkdir -p "$out"; fails=0
+say() { echo "$1" | tee -a "$out/summary.txt"; }
+focus() { adb logcat -d -s evsiuFocus:I | grep -o '\[.*\]' | tail -1 | tr -d '[]\r'; }
+shot() { adb exec-out screencap -p > "$out/$1.png"; }
+key() { adb shell input keyevent "$@"; sleep 0.7; }
+# is NAME [keys...]: after the keys, the remote is on NAME
+is() {
+  local want="$1"; shift
+  [ $# -gt 0 ] && key "$@"
+  local got; for _ in 1 2 3 4 5 6; do got="$(focus)"; [ "$got" = "$want" ] && break; sleep 0.5; done
+  if [ "$got" = "$want" ]; then say "ok    ${*:-start} -> $want"; else say "FAIL  ${*:-start} -> wanted '$want', the remote is on '$got'"; fails=$((fails + 1)); shot "fail-$fails"; fi
+}
+UP=DPAD_UP; DOWN=DPAD_DOWN; LEFT=DPAD_LEFT; RIGHT=DPAD_RIGHT; OK=DPAD_CENTER
+
+adb install -r -g "$apk"
+adb shell cmd package set-home-activity com.evsiu.home/.HomeActivity
+adb logcat -c
+apps='com.evsiu.cinema.tv=evsiu Media;com.google.android.youtube.tv=YouTube;com.zidoo.music=Zidoo Music;com.android.tv.settings=Settings;com.zidoo.zidoofile=File Manager;com.zidoo.poster=Movie Center;com.android.gallery=Photos;com.android.browser=Browser;com.zidoo.update=System Update;com.zidoo.cast=Screen Cast;com.zidoo.remote=Remote Control;com.zidoo.store=App Store;com.android.calendar=Calendar'
+adb shell "am start -W -n com.evsiu.home/.HomeActivity --es demoServer http://10.0.2.2:4320 --es demoApps '$apps'"
+sleep 9
+is "evsiu Media"; shot 01-home
+is "YouTube" $RIGHT
+is "Zidoo Music" $RIGHT; sleep 1; shot 02-app-focused
+is "Settings" $RIGHT
+is "App Store" $RIGHT
+is "App Store" $RIGHT
+is "File Manager" $DOWN; sleep 1; shot 03-second-row
+is "Calendar" $LEFT
+is "System Update" $DOWN; sleep 1; shot 04-last-row
+is "System Update" $DOWN
+is "Browser" $UP $LEFT $LEFT $LEFT
+is "evsiu Media" $UP
+is "Resume" $UP; sleep 1; shot 05-top-shelf
+is "More info" $RIGHT
+is "More info" $RIGHT; sleep 1; shot 06-top-shelf-next
+is "evsiu Media" $DOWN
+is "Who's watching" MENU; sleep 1; shot 07-control-center
+is "Sleep" $RIGHT
+is "Click sounds" $DOWN
+is "Settings" $DOWN $DOWN
+is "Ask who's watching" $OK; sleep 1; shot 08-settings
+is "Screen saver" $DOWN
+is "Start after" $OK; sleep 1; shot 09-settings-screen-saver
+is "Screen saver" BACK
+is "evsiu Media" BACK
+is "YouTube" $RIGHT
+is "Move" --longpress $OK; sleep 1; shot 10-hold-menu
+is "New folder" $DOWN
+is "YouTube" BACK
+is "New folder" --longpress $OK $DOWN
+key $OK; sleep 2; shot 11-folder-made
+is "Folder" $LEFT $RIGHT
+is "YouTube" $OK; sleep 1; shot 12-folder-open
+is "Folder" BACK
+is "Settings" $RIGHT $RIGHT
+is "Ask who's watching" $OK
+is "Settings" BACK
+is "Who's watching" MENU
+is "Ana" $OK; sleep 1; shot 13-whos-watching
+is "Ben" $RIGHT
+is "Settings" BACK
+# a fast run over the grid: nothing may freeze, and the remote ends where it should
+adb shell dumpsys gfxinfo com.evsiu.home reset > /dev/null
+adb shell "for i in 1 2 3 4 5 6; do input keyevent DPAD_LEFT DPAD_LEFT DPAD_LEFT DPAD_DOWN DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_UP; done"
+is "Settings"
+adb shell dumpsys gfxinfo com.evsiu.home | grep -E "Total frames|Janky|percentile" | head -7 | tee -a "$out/summary.txt"
+is "evsiu Media" HOME
+adb logcat -d > "$out/logcat.txt"
+crash=$(grep -cE "FATAL EXCEPTION|ANR in com.evsiu" "$out/logcat.txt" || true)
+[ "$crash" = 0 ] || { say "FAIL  $crash crash or freeze lines in the log"; grep -A12 "FATAL EXCEPTION" "$out/logcat.txt" | head -40; fails=$((fails + 1)); }
+say "$fails failed"
+[ "$fails" = 0 ]

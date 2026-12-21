@@ -3,7 +3,7 @@
 # apps signed with its own key. Secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
 # ANDROID_KEY_PASSWORD (same values as in evsiu-cinema). Without them the APK is debug-signed and evsiu Home can't read
 # evsiu Media's settings, so a push to main without them fails on purpose.
-# Publishing: every push to main moves the rolling prerelease "home-latest" (assets evsiu-home.apk + SHA256SUMS-home);
+# Publishing: every push to main that also passes the emulator check moves the rolling prerelease "home-latest" (assets evsiu-home.apk + SHA256SUMS-home);
 # tags v* make a versioned release. The box gets it from evsiu Media's server (/api/app/android/latest?engine=home),
 # which serves the file placed in its APK folder.
 # Version code = 1000 + run number: builds from the old evsiu-cinema repo went up to ~300, so new builds must count higher.
@@ -27,6 +27,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      name: ${{ steps.version.outputs.name }}
     steps:
       - uses: actions/checkout@v6
       - name: Validate the Gradle wrapper JAR
@@ -78,7 +80,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: evsiu-home-apk
-          path: out/evsiu-home-*.apk
+          path: out/
       - uses: actions/upload-artifact@v6
         if: failure()
         with:
@@ -86,15 +88,77 @@ jobs:
           path: |
             app/build/reports/
             core/build/reports/
+
+  # The real app on an emulated Android 11 TV (the Zidoo's Android version): every arrow press must move, every layer must open and
+  # give the remote back, and each page is photographed. A made-up app list and server stand in for the box (Demo.kt, debug builds).
+  emulator:
+    name: Android TV 11 emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Debug APK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.2" "build-tools;36.0.0" > /dev/null
+          ./gradlew --no-daemon :app:assembleDebug
+      - name: KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Test server
+        run: |
+          pip install --quiet --break-system-packages pillow
+          nohup python3 scripts/demo-server.py 4320 > "$RUNNER_TEMP/demo.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:4320/api/home > /dev/null && break; sleep 1; done
+          curl -fs http://127.0.0.1:4320/api/home > /dev/null
+      - name: Drive it with the remote
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          emulator-options: -no-window -gpu swiftshader_indirect -memory 4096 -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: timeout 900 bash scripts/emulator-check.sh app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/shots"
+      - name: Summary
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP/shots/summary.txt" >> "$GITHUB_STEP_SUMMARY" || true
+          cp "$RUNNER_TEMP/demo.log" "$RUNNER_TEMP/shots/" || true
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: emulator-shots
+          path: ${{ runner.temp }}/shots/
+          retention-days: 14
+
+  # only a build that passed its tests AND the emulator's remote check becomes home-latest
+  publish:
+    name: Publish
+    needs: [build, emulator]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: evsiu-home-apk
+          path: out
       - name: Publish (rolling home-latest on main, versioned on tags)
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             tag="$GITHUB_REF_NAME"
             gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "evsiu Home $tag" --notes "evsiu Home $tag"
-            gh release upload "$tag" "out/evsiu-home-${{ steps.version.outputs.name }}.apk" out/SHA256SUMS-home --clobber
+            gh release upload "$tag" "out/evsiu-home-${{ needs.build.outputs.name }}.apk" out/SHA256SUMS-home --clobber
           else
             tag=home-latest
             git tag -f "$tag" "$GITHUB_SHA" && git push -f origin "refs/tags/$tag"

@@ -57,6 +57,9 @@ class WhoView(
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             isFocusable = true
+            isFocusableInTouchMode = true
+            defaultFocusHighlightOff(this)
+            contentDescription = p.name
             clipChildren = false
         }
         val disc = FrameLayout(context).apply {
@@ -107,6 +110,7 @@ class WhoView(
     }
 
     fun hide(done: () -> Unit) {
+        descendantFocusability = FOCUS_BLOCK_DESCENDANTS
         animate().alpha(0f).setDuration(260).withEndAction(done).start()
     }
 

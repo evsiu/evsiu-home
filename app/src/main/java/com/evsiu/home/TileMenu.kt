@@ -35,6 +35,8 @@ class TileMenu(context: Context, backdrop: Backdrop, private val u: Float, choic
                 setPadding(h, (16f * u).toInt(), h, (16f * u).toInt())
                 background = idle
                 isFocusable = true
+                isFocusableInTouchMode = true
+                defaultFocusHighlightOff(this)
                 setOnClickListener { act() }
                 onFocusChangeListener = OnFocusChangeListener { v, has ->
                     (v as TextView).background = if (has) lit else idle
@@ -53,6 +55,7 @@ class TileMenu(context: Context, backdrop: Backdrop, private val u: Float, choic
     }
 
     fun hide(done: () -> Unit) {
+        descendantFocusability = FOCUS_BLOCK_DESCENDANTS
         animate().alpha(0f).scaleX(0.95f).scaleY(0.95f).setDuration(160).withEndAction(done).start()
     }
 

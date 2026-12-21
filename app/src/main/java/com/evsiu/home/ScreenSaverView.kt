@@ -47,13 +47,13 @@ class ScreenSaverView(context: Context, private val media: MediaLink) : FrameLay
             val item = list[n % list.size]
             val k = n
             n++
-            images?.load(item.backdrop) { bmp ->
-                if (!running) return@load
-                if (bmp == null) { main.postDelayed(this, 1000); return@load }
+            images?.loadArt(item.backdrop) { pic ->
+                if (!running) return@loadArt
+                if (pic == null) { main.postDelayed(this, 1000); return@loadArt }
                 val inV = if (front) b else a
                 val outV = if (front) a else b
                 front = !front
-                inV.setImageBitmap(bmp)
+                inV.setImageBitmap(pic.bitmap)
                 val d = Aerials.drift(k)
                 inV.scaleX = d[0]; inV.scaleY = d[0]; inV.translationX = 0f; inV.translationY = 0f
                 inV.animate().alpha(1f).setDuration(Aerials.FADE_MS).setInterpolator(LinearInterpolator()).start()
@@ -66,7 +66,7 @@ class ScreenSaverView(context: Context, private val media: MediaLink) : FrameLay
                     name.animate().alpha(1f).setDuration(1200).start()
                 }.start()
                 // warm the one after
-                list.getOrNull((k + 1) % list.size)?.let { images?.load(it.backdrop) { } }
+                list.getOrNull((k + 1) % list.size)?.let { images?.loadArt(it.backdrop) { } }
                 main.postDelayed(this, Aerials.SHOW_MS)
             }
         }

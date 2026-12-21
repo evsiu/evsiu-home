@@ -15,11 +15,10 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.view.View
-import com.evsiu.home.core.home.StackBlur
 
 /**
  * The home screen's Liquid-Glass-style material, drawn (Android 11 has no live blur): one frosted copy of the current artwork is
- * made per artwork change ([Backdrop.set], ~240×135 px, StackBlur), and every glass shape paints its own part of it through a
+ * made per artwork change (Frost in TileArt.kt, 240×135 px, off the main thread), and every glass shape paints its own part of it through a
  * BitmapShader mapped to its place on screen. On top: a lens band at the edge (the same picture magnified ~6 %, so the rim bends
  * what is behind it), a tint chosen from the brightness underneath (Apple: 35 % dim over bright content), a soft inner shade, and a
  * thin specular rim brightest at the top left. Cost per frame: a few shader fills; nothing is blurred while the remote moves.
@@ -38,12 +37,13 @@ class Backdrop {
     fun attach(v: View) { views += v }
     fun detach(v: View) { views -= v }
 
-    /** a new artwork (any size): shrunk, blurred, saturation lifted; the glass cross-fades to it over [fadeMs] */
-    fun set(src: Bitmap?, fadeMs: Long = 400) {
-        val next = src?.let { frost(it) }
+    /** a new artwork, already blurred off the main thread (Frost); the glass cross-fades to it over [fadeMs] */
+    fun set(frost: Frost?, fadeMs: Long = 400) {
+        val next = frost?.glass
+        if (next === frosted) return
         previous = frosted
         frosted = next
-        luma = next?.let { b -> IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }.let { StackBlur.luma(it, b.width, 0, 0, b.width - 1, b.height - 1) } } ?: 0.15
+        luma = frost?.luma ?: 0.15
         anim?.cancel()
         mix = 0f
         anim = ValueAnimator.ofFloat(0f, 1f).setDuration(fadeMs).apply {
@@ -71,19 +71,6 @@ class Backdrop {
         frosted?.let { one(it, if (p != null) mix else 1f) }
         paint.shader = null
         paint.alpha = 255
-    }
-
-    private fun frost(src: Bitmap): Bitmap {
-        val w = 240
-        val h = 135
-        val small = Bitmap.createScaledBitmap(src, w, h, true)
-        val px = IntArray(w * h)
-        small.getPixels(px, 0, w, 0, 0, w, h)
-        val out = StackBlur.blur(px, w, h, 6)
-        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        b.setPixels(out, 0, w, 0, 0, w, h)
-        if (small != src) small.recycle()
-        return b
     }
 
     companion object {

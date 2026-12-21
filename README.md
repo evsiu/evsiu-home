@@ -6,7 +6,8 @@ project, separate from **evsiu Media** (the streaming app, repo `evsiu/evsiu-cin
 
 ## What it does
 - Home screen (HOME + DEFAULT launcher): full-bleed top shelf from evsiu Media's Continue Watching, glass dock of apps,
-  hold OK to move a tile, Menu = Control Center (Device info, Dolby Vision mode, Software update, developer shortcuts).
+  hold OK on a tile for its menu, Menu = Control Center, and a full-screen Settings page (Dolby Vision mode, device info,
+  software update, hidden settings screens).
 - Updates itself from evsiu Media's server: `GET <server>/api/app/android/latest?engine=home` every 6 h or Control
   Center > Software update (needs "Install unknown apps" for evsiu Home once).
 - Sends its own crash / freeze / frame-time reports to `POST <server>/api/diag` (read with admin `GET /api/diag`).
@@ -22,6 +23,8 @@ must be opened once first.
   keystore as evsiu Media (4 repo secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
   ANDROID_KEY_PASSWORD). Pushes to `main` update the `home-latest` prerelease (`evsiu-home.apk` + `SHA256SUMS-home`).
 - Version code = 1000 + run number (the old repo's builds reached ~300; an update must have a higher code).
+- Every push also runs on an emulated Android 11 TV (`scripts/emulator-check.sh`: remote keys, focus after each press,
+  photos of every page); `home-latest` only moves when that passes.
 - Core tests without Gradle or network: `GRADLE_HOME=/opt/gradle core/localtest/run-local-tests.sh`.
 
 ## Getting a build to the box

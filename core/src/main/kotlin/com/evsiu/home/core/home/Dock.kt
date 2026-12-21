@@ -61,4 +61,28 @@ object Dock {
         list.add(to.coerceIn(0, list.size), a)
         return list.map { it.pkg }
     }
+
+    /** a D-pad step on the grid */
+    enum class Dir { LEFT, RIGHT, UP, DOWN }
+
+    /** [neighbour]'s answer for Up on the first row: the Top Shelf's buttons */
+    const val SHELF = -1
+
+    /**
+     * Where the remote goes from tile [i] of [count] in rows of [cols]. The grid's own rule instead of Android's focus search, which
+     * compares layout positions only and ignored where tiles were drawn, so every tile looked like the same spot and Left / Right /
+     * Down did nothing (21 Dec 2026, "evsiu home is either frozen or i cant move around in it"). Edges stay put; Down onto a shorter
+     * last row lands on its last tile.
+     */
+    fun neighbour(i: Int, dir: Dir, count: Int, cols: Int = SIZE): Int {
+        if (count <= 0) return i
+        val at = i.coerceIn(0, count - 1)
+        val col = at % cols
+        return when (dir) {
+            Dir.LEFT -> if (col == 0) at else at - 1
+            Dir.RIGHT -> if (col == cols - 1 || at == count - 1) at else at + 1
+            Dir.UP -> if (at < cols) SHELF else at - cols
+            Dir.DOWN -> if (at / cols == (count - 1) / cols) at else minOf(at + cols, count - 1)
+        }
+    }
 }

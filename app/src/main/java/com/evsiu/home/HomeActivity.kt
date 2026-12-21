@@ -6,10 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
@@ -47,7 +45,10 @@ import java.util.concurrent.Executors
  *   on a clear glass shelf (Glass.kt). Focus = grow + lift + tilt + sheen, never a border; only the focused app shows its name.
  * - Up from the first row opens the Top Shelf full screen (the row slides away; Left / Right at the ends of the buttons change
  *   the title). Down past the first row scrolls the grid up over dimmed art.
- * - Hold OK on a tile to move it (Left / Right / Up / Down, OK or Back to finish). Menu opens the Control Center (ControlPanel.kt).
+ * - Hold OK on a tile for its menu (Move, folders, Hide). Menu opens the Control Center (ControlPanel.kt); Settings is its own page
+ *   (SettingsPage.kt), also behind the Settings tile.
+ * - The remote's arrows are answered here (Dock.neighbour), not by Android's focus search, and only the layer on top can hold focus
+ *   ([locks]), so a press always moves something the person can see.
  * - No clock on the home screen itself (tvOS has none); the time is in the Control Center.
  *
  * Pictures come only from the app's own server; nothing else is fetched. Nothing animates while idle except the shelf's slow
@@ -92,6 +93,7 @@ class HomeActivity : TvActivity() {
     private var items: List<ShelfItem> = emptyList()
     private var index = 0
     private var focusedApp: AppEntry? = null
+    private var settings: SettingsPage? = null
     private var row = 0
     private var fullShelf = false
     private var moving: AppTile? = null
@@ -113,6 +115,7 @@ class HomeActivity : TvActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Demo.take(this, intent)
         prefs = HomePrefs(this)
         media = MediaLink(this)
         // diagnostics to evsiu Media's server (DiagSender.kt): crashes, freezes with the main thread's stack, frame times
@@ -125,6 +128,7 @@ class HomeActivity : TvActivity() {
         setContentView(root)
         clicks = Clicks(this)
         // one soft tick per focus move anywhere on Home (tiles, buttons, Control Center, menus)
+        Demo.watchFocus(this, root)
         root.viewTreeObserver.addOnGlobalFocusChangeListener { old, new -> if (old != null && new != null && saver == null) clicks?.focus() }
         // Who's watching on wake: the screen coming on, or this process starting soon after the box booted (the Zidoo's power
         // key shuts it down fully, so a boot is its wake)
@@ -147,7 +151,7 @@ class HomeActivity : TvActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // never a screen the remote cannot move on: something is always focused
-        if (hasFocus && currentFocus == null && panel == null) tiles.getOrNull(lastFocusIndex)?.requestFocus() ?: tiles.firstOrNull()?.requestFocus()
+        if (hasFocus && !focusOk()) focusTop()
     }
 
     override fun onPause() {
@@ -158,6 +162,11 @@ class HomeActivity : TvActivity() {
         main.removeCallbacks(advance)
         endMove()
         super.onPause()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) images?.trim()
     }
 
     override fun onDestroy() {
@@ -179,10 +188,72 @@ class HomeActivity : TvActivity() {
         if (switcher != null) { closeSwitcher(); return }
         closeTileMenu()
         closeFolder()
+        closeSettings()
         if (twice) { closePanel(); endMove(); showSwitcher(); return }
         closePanel()
         endMove()
         tiles.firstOrNull()?.requestFocus()
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- who has the remote
+
+    /** the layer on top of Home that owns the remote, or null for Home itself */
+    private fun top(): android.view.ViewGroup? = who ?: tileMenu ?: switcher ?: folder ?: settings ?: panel?.view
+
+    /** only the top layer can take focus; call after every layer change */
+    private fun locks() {
+        val t = top()
+        fun lock(v: android.view.ViewGroup?, on: Boolean) {
+            v?.descendantFocusability = if (on) android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS else android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        }
+        lock(grid, t != null); lock(shelfBox, t != null)
+        for (l in listOf(who, tileMenu, switcher, folder, settings, panel?.view)) lock(l, l !== t)
+    }
+
+    /** focus is on something in the layer that owns the remote */
+    private fun focusOk(): Boolean {
+        val f = currentFocus ?: return false
+        if (!f.isAttachedToWindow || !f.isShown) return false
+        val t = top() ?: return f is AppTile && f in tiles || f == primary || f == secondary
+        var v: Any? = f
+        while (v is View) { if (v === t) return true; v = v.parent }
+        return false
+    }
+
+    private fun focusTop() {
+        val t = top()
+        if (t != null) t.requestFocus() else (tiles.getOrNull(lastFocusIndex) ?: tiles.firstOrNull())?.requestFocus()
+    }
+
+    /** a layer went away: the one under it (or Home) takes the remote at once, before the closing animation runs */
+    private fun handBack() { locks(); if (!focusOk()) focusTop() }
+
+    /** one arrow press on Home itself; true when used */
+    private fun arrow(k: Int): Boolean {
+        val f = currentFocus
+        if (fullShelf) {
+            val n = items.size
+            when (k) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> if (f == secondary) primary.requestFocus() else if (n > 1) show((index - 1 + n) % n, 450)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> if (f == primary) secondary.requestFocus() else if (n > 1) show((index + 1) % n, 450)
+                KeyEvent.KEYCODE_DPAD_DOWN -> backToRow()
+            }
+            return true
+        }
+        val i = (f as? AppTile)?.let { tiles.indexOf(it) } ?: -1
+        if (i < 0) { focusTop(); return true }
+        val dir = when (k) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> Dock.Dir.LEFT
+            KeyEvent.KEYCODE_DPAD_RIGHT -> Dock.Dir.RIGHT
+            KeyEvent.KEYCODE_DPAD_UP -> Dock.Dir.UP
+            else -> Dock.Dir.DOWN
+        }
+        val to = Dock.neighbour(i, dir, tiles.size)
+        when {
+            to == Dock.SHELF -> if (items.isNotEmpty()) { enterFullShelf(); primary.requestFocus() }
+            to != i -> tiles[to].requestFocus()
+        }
+        return true
     }
 
     // ---------------------------------------------------------------------------------------------------------------- layout
@@ -249,18 +320,15 @@ class HomeActivity : TvActivity() {
 
         primary.id = View.generateViewId()
         secondary.id = View.generateViewId()
-        primary.nextFocusDownId = View.NO_ID
         primary.setOnClickListener { items.getOrNull(index)?.let { open(it, play = true) } }
         secondary.setOnClickListener { items.getOrNull(index)?.let { open(it, play = false) } }
-        val pillFocus = View.OnFocusChangeListener { _, has -> if (has) enterFullShelf() }
-        primary.onFocusChangeListener = pillFocus
-        secondary.onFocusChangeListener = pillFocus
 
         // the app grid; its first row sits on the glass shelf
-        grid = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
+        // fades as separate pieces: nothing in it overlaps, and a full-size layer per frame at 4K is what made it stutter
+        grid = object : FrameLayout(this) { override fun hasOverlappingRendering() = false }.apply { clipChildren = false; clipToPadding = false }
         dockGlass = GlassView(this, backdrop, pt(44f))
         grid.addView(dockGlass, FrameLayout.LayoutParams(pti(1820f), pti(ICON_H + 64f)).apply { leftMargin = pti(50f); topMargin = pti(-32f) })
-        root.addView(grid, FrameLayout.LayoutParams(-1, pti(4000f)).apply { topMargin = pti(ROW_TOP) })
+        root.addView(grid, FrameLayout.LayoutParams(-1, pti(ICON_H + ROW_GAP)).apply { topMargin = pti(ROW_TOP) })
         root.clipChildren = false
         label = text(27f, 0xFFFFFFFF.toInt()).apply { alpha = 0f; setShadowLayer(pt(8f), 0f, pt(2f), 0x99000000.toInt()) }
         grid.addView(label, FrameLayout.LayoutParams(-2, -2))
@@ -280,13 +348,14 @@ class HomeActivity : TvActivity() {
         gravity = Gravity.CENTER
         setPadding(pti(40f), 0, pti(40f), 0)
         isFocusable = true
-        val idle = GradientDrawable().apply { cornerRadius = pt(33f); setColor(0x33FFFFFF); setStroke(maxOf(1, pti(1.5f)), 0x4DFFFFFF) }
+        isFocusableInTouchMode = true
+        defaultFocusHighlightOff(this)
+        contentDescription = t
+        val idle = GradientDrawable().apply { cornerRadius = pt(33f); setColor(0x33FFFFFF); setStroke(maxOf(1, pti(1.5f)), 0x33FFFFFF) }
         val lit = GradientDrawable().apply { cornerRadius = pt(33f); setColor(0xFFFFFFFF.toInt()) }
         background = idle
         // tvOS: the focused button turns opaque white with black text and grows a little
-        addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> pivotX = width / 2f; pivotY = height / 2f }
-        viewTreeObserver.addOnGlobalFocusChangeListener { _, _ ->
-            val f = isFocused
+        setOnFocusChangeListener { _, f ->
             background = if (f) lit else idle
             setTextColor(if (f) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
             animate().scaleX(if (f) 1.08f else 1f).scaleY(if (f) 1.08f else 1f).setDuration(220).setInterpolator(spring).start()
@@ -307,37 +376,36 @@ class HomeActivity : TvActivity() {
             // folders: their apps' own art (for the open folder), and a 2 x 2 of the first four as the folder's tile
             val folders = Folders.parse(prefs.folders)
             val inst = installed
-            val inner = folders.flatMap { Folders.contents(it, inst) }.associate { a -> a.pkg to artFor(a.pkg) }
-            val art = list?.associate { a ->
-                a.pkg to if (Folders.isFolder(a.pkg)) {
-                    val f = folders.firstOrNull { Folders.PREFIX + it.id == a.pkg }
-                    (FolderArt(f?.let { Folders.contents(it, inst) }.orEmpty().map { k -> inner[k.pkg]?.let { it.first ?: it.second } }) as Drawable?) to null
-                } else artFor(a.pkg)
-            }?.plus(inner)
+            val w = pti(ICON_W); val h = pti(ICON_H)
+            fun one(a: AppEntry): TileArt? = try { tileArt[a.pkg] ?: TileArt.make(this, a.pkg, a.label, w, h) } catch (e: Exception) {
+                DiagSender.send(com.evsiu.home.core.Diag.KIND_NOTE, mapOf("where" to "tileArt", "pkg" to a.pkg, "error" to e.toString())); null
+            } catch (_: OutOfMemoryError) { null }
+            val art = HashMap<String, TileArt>()
+            if (list != null) {
+                for (a in folders.flatMap { Folders.contents(it, inst) }) one(a)?.let { art[a.pkg] = it }
+                for (a in list) {
+                    if (Folders.isFolder(a.pkg)) {
+                        val f = folders.firstOrNull { Folders.PREFIX + it.id == a.pkg }
+                        art[a.pkg] = TileArt.folder(f?.let { Folders.contents(it, inst) }.orEmpty().mapNotNull { art[it.pkg] }, w, h)
+                    } else one(a)?.let { art[a.pkg] = it }
+                }
+            }
             val ms = android.os.SystemClock.uptimeMillis() - t0
             main.post {
                 appsLoading = false
-                if (isFinishing || list == null || art == null) return@post
+                if (isFinishing || list == null) return@post
                 if (ms > 1500) DiagSender.send(com.evsiu.home.core.Diag.KIND_NOTE, mapOf("where" to "loadApps", "ms" to ms, "apps" to list.size))
-                if (list == apps && tiles.isNotEmpty()) return@post
+                if (list == apps && tiles.isNotEmpty()) { tileArt = art; return@post }
                 apps = list
                 buildTiles(art)
             }
         }
     }
 
-    /** an app's own TV banner, else its icon */
-    private fun artFor(pkg: String): Pair<Drawable?, Drawable?> {
-        val pm = packageManager
-        val banner = try { pm.getApplicationBanner(pkg) } catch (_: Exception) { null }
-            ?: try { pm.getLeanbackLaunchIntentForPackage(pkg)?.let { pm.getActivityBanner(it) } } catch (_: Exception) { null }
-        val icon = if (banner == null) try { pm.getApplicationIcon(pkg) } catch (_: Exception) { null } else null
-        return banner to icon
-    }
-
     private fun readApps(): List<AppEntry> {
         val pm = packageManager
         val found = LinkedHashMap<String, AppEntry>()
+        Demo.apps(this)?.let { demo -> installed = demo; return Dock.arrange(Folders.grid(demo, Folders.parse(prefs.folders)), prefs.order, prefs.hidden) }
         for (cat in listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)) {
             val q = Intent(Intent.ACTION_MAIN).addCategory(cat)
             val list = try { pm.queryIntentActivities(q, 0) } catch (_: Exception) { emptyList() }
@@ -358,37 +426,47 @@ class HomeActivity : TvActivity() {
         return Dock.arrange(Folders.grid(installed, Folders.parse(prefs.folders)), prefs.order, prefs.hidden)
     }
 
-    private var tileArt: Map<String, Pair<Drawable?, Drawable?>> = emptyMap()
+    @Volatile private var tileArt: Map<String, TileArt> = emptyMap()
     /** every launchable app on the box, folders or not (readApps, io thread) */
     @Volatile private var installed: List<AppEntry> = emptyList()
 
-    private fun buildTiles(art: Map<String, Pair<Drawable?, Drawable?>>) {
+    private fun buildTiles(art: Map<String, TileArt>) {
         tileArt = art
-        val had = (currentFocus as? AppTile)?.app?.pkg
+        val had = (currentFocus as? AppTile)?.app?.pkg ?: tiles.getOrNull(lastFocusIndex)?.app?.pkg
+        val onHome = top() == null && !fullShelf
+        // nothing else on Home may catch focus while its tiles are replaced
+        shelfBox.descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
         tiles.forEach { grid.removeView(it) }
         tiles.clear()
         for ((i, a) in apps.withIndex()) {
-            val (banner, icon) = art[a.pkg] ?: (null to null)
-            val t = AppTile(this, a, banner, icon, pt(22f))
-            t.id = View.generateViewId()
-            t.setOnClickListener { if (moving == t) endMove() else launch(a) }
+            val t = AppTile(this, a, art[a.pkg], pt(22f))
+            t.setOnClickListener { if (moving == t) endMove() else if (moving == null) launch(a) }
             t.setOnLongClickListener { openTileMenu(t); true }
             t.onFocusChangeListener = View.OnFocusChangeListener { v, has -> tileFocus(v as AppTile, has) }
-            grid.addView(t, i.coerceAtMost(grid.childCount), FrameLayout.LayoutParams(pti(ICON_W), pti(ICON_H)))
+            grid.addView(t, cell(i))
             tiles += t
         }
-        place(animated = false)
+        grid.layoutParams = grid.layoutParams.apply { height = pti(((apps.size + Dock.SIZE - 1) / Dock.SIZE).coerceAtLeast(1) * (ICON_H + ROW_GAP)) }
         label.bringToFront()
-        (tiles.firstOrNull { it.app.pkg == had } ?: tiles.firstOrNull())?.requestFocus()
+        lastFocusIndex = tiles.indexOfFirst { it.app.pkg == had }.coerceAtLeast(0)
+        locks()
+        if (onHome) tiles.getOrNull(lastFocusIndex)?.requestFocus()
     }
 
-    /** puts every tile in its grid cell (5 per row) */
-    private fun place(animated: Boolean) {
+    private fun cellX(i: Int) = pti(80f + (i % Dock.SIZE) * (ICON_W + GAP))
+    private fun cellY(i: Int) = pti((i / Dock.SIZE) * (ICON_H + ROW_GAP))
+    /** cell [i] of the grid (5 per row), as a real layout place: focus search, touch and shadows all agree on where the tile is */
+    private fun cell(i: Int) = FrameLayout.LayoutParams(pti(ICON_W), pti(ICON_H)).apply { leftMargin = cellX(i); topMargin = cellY(i) }
+
+    /** after a move: every tile takes its new cell and slides there from the old one */
+    private fun place() {
         for ((i, t) in tiles.withIndex()) {
-            val x = pt(80f + (i % Dock.SIZE) * (ICON_W + GAP))
-            val y = pt((i / Dock.SIZE) * (ICON_H + ROW_GAP))
-            if (animated) t.animate().x(x).y(y).setDuration(260).setInterpolator(spring).start() else { t.x = x; t.y = y }
-            t.nextFocusUpId = if (i < Dock.SIZE) primary.id else View.NO_ID
+            val p = t.layoutParams as FrameLayout.LayoutParams
+            if (p.leftMargin == cellX(i) && p.topMargin == cellY(i)) continue
+            val dx = p.leftMargin + t.translationX - cellX(i)
+            val dy = p.topMargin + t.translationY - cellY(i)
+            t.layoutParams = cell(i)
+            t.slideFrom(dx, dy)
         }
     }
 
@@ -407,16 +485,20 @@ class HomeActivity : TvActivity() {
         if (fullShelf) leaveFullShelf()
         val r = i / Dock.SIZE
         if (r != row) scrollTo(r)
-        // the name under the focused tile only
-        label.text = t.app.label
-        label.measure(0, 0)
-        label.x = t.x + pt(ICON_W) / 2 - label.measuredWidth / 2f
-        label.y = t.y + pt(ICON_H) * 1.09f + pt(18f)
-        label.animate().alpha(1f).setDuration(180).start()
+        name(t, i)
         if (focusedApp?.pkg != t.app.pkg) {
             focusedApp = t.app
             if (isEvsiu(t.app.pkg)) show(index.coerceAtMost((items.size - 1).coerceAtLeast(0)), 500) else showApp(t)
         }
+    }
+
+    /** the name under the focused tile only */
+    private fun name(t: AppTile, i: Int) {
+        label.text = t.app.label
+        label.measure(0, 0)
+        label.translationX = cellX(i) + (pti(ICON_W) - label.measuredWidth) / 2f
+        label.translationY = cellY(i) + pt(ICON_H) * 1.09f + pt(18f)
+        label.animate().alpha(1f).setDuration(180).start()
     }
 
     private fun scrollTo(r: Int) {
@@ -431,6 +513,7 @@ class HomeActivity : TvActivity() {
 
     private fun launch(a: AppEntry) {
         if (Folders.isFolder(a.pkg)) { openFolder(a); return }
+        if (a.pkg == "com.android.tv.settings" || a.pkg == "com.android.settings") { openSettings(); return } // our own page; the box's is its last row
         // a Who's watching pick evsiu Media hasn't had yet goes with this launch (it signs that profile in, then shows Home)
         prefs.recents = Dock.recent(prefs.recents, a.pkg)
         if (isEvsiu(a.pkg)) prefs.pendingWho?.let { pick ->
@@ -459,6 +542,7 @@ class HomeActivity : TvActivity() {
         wiggle?.cancel(); wiggle = null
         moving?.rotation = 0f
         if (moving != null) prefs.order = apps.map { it.pkg }
+        moving?.let { name(it, tiles.indexOf(it)) }
         moving = null
     }
 
@@ -471,7 +555,7 @@ class HomeActivity : TvActivity() {
         apps = order.mapNotNull { p -> apps.firstOrNull { it.pkg == p } }
         tiles.removeAt(from); tiles.add(to, t)
         lastFocusIndex = to
-        place(animated = true)
+        place()
         val r = to / Dock.SIZE
         if (r != row) scrollTo(r)
         label.animate().alpha(0f).setDuration(120).start()
@@ -510,7 +594,7 @@ class HomeActivity : TvActivity() {
                 val keep = items.getOrNull(index)?.id
                 items = list
                 index = list.indexOfFirst { it.id == keep }.coerceAtLeast(0)
-                list.take(3).forEach { images?.load(it.backdrop) { } } // warm the next pictures
+                list.take(3).forEach { images?.loadArt(it.backdrop) { } } // warm the next pictures
                 if (showingEvsiu()) show(index, 500)
             }
         }
@@ -524,37 +608,48 @@ class HomeActivity : TvActivity() {
         if (it == null) { showShelfText(null); return }
         scheduleTrailer(it)
         showShelfText(it)
-        images?.load(it.backdrop) { b -> if (items.getOrNull(index) == it && showingEvsiu()) setArt(b, fadeMs) }
-        items.getOrNull(i + 1)?.let { n -> images?.load(n.backdrop) { } }
+        main.removeCallbacks(appArt)
+        images?.loadArt(it.backdrop) { p -> if (items.getOrNull(index) == it && showingEvsiu()) setArt(p?.bitmap, p?.frost, fadeMs) }
+        items.getOrNull(i + 1)?.let { n -> images?.loadArt(n.backdrop) { } }
     }
 
     private fun showApp(t: AppTile) {
         cancelTrailer()
         showShelfText(null)
-        val d = (t.getChildAt(0) as? ImageView)?.drawable
-        setArt(d?.let { frostOf(it) }, 450)
+        // the picture behind waits until the remote rests: running along a row changes only the tiles
+        main.removeCallbacks(appArt)
+        main.postDelayed(appArt, APP_ART_MS)
     }
 
-    /** an app's banner as a big soft picture (its own art, blurred well past recognition of detail; tvOS shows the app's shelf) */
-    private fun frostOf(d: Drawable): Bitmap? = try {
-        val b = Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888)
-        val c = Canvas(b)
-        d.setBounds(0, 0, 160, 90)
-        d.draw(c)
-        val px = IntArray(160 * 90)
-        b.getPixels(px, 0, 160, 0, 0, 160, 90)
-        b.setPixels(com.evsiu.home.core.home.StackBlur.blur(px, 160, 90, 8), 0, 160, 0, 0, 160, 90)
-        b
-    } catch (_: Exception) { null }
+    /** the focused app's own colours as a big soft picture (tvOS shows the app's shelf) */
+    private val appArt = Runnable {
+        val a = focusedApp ?: return@Runnable
+        if (!isEvsiu(a.pkg)) tileArt[a.pkg]?.frost.let { setArt(it?.picture, it, 450) }
+    }
 
-    private fun setArt(b: Bitmap?, fadeMs: Long) {
-        val front = if (artFront) artA else artB
-        val back = if (artFront) artB else artA
-        back.setImageDrawable(b?.let { BitmapDrawable(resources, it) })
-        back.animate().alpha(1f).setDuration(fadeMs).start()
-        front.animate().alpha(0f).setDuration(fadeMs).start()
+    private var artFading = false
+    private var artNext: Triple<Bitmap?, Frost?, Long>? = null
+
+    /** cross-fades to [b]: the picture on top fades over a full one below, so the screen never dips darker in between */
+    private fun setArt(b: Bitmap?, frost: Frost?, fadeMs: Long) {
+        if (artFading) { artNext = Triple(b, frost, fadeMs); return }
+        backdrop.set(frost, fadeMs)
+        val toB = artFront
+        val into = if (toB) artB else artA
+        val outOf = if (toB) artA else artB
+        into.setImageDrawable(b?.let { BitmapDrawable(resources, it) })
+        into.visibility = View.VISIBLE
         artFront = !artFront
-        backdrop.set(b, fadeMs)
+        artFading = true
+        val done = Runnable {
+            artFading = false
+            outOf.visibility = View.INVISIBLE
+            outOf.setImageDrawable(null)
+            artNext?.let { n -> artNext = null; setArt(n.first, n.second, n.third) }
+        }
+        // artB lies over artA: it fades in over it, or away from it
+        if (toB) { artB.alpha = 0f; artB.animate().alpha(1f).setDuration(fadeMs).withEndAction(done).start() }
+        else { artA.alpha = 1f; artB.animate().alpha(0f).setDuration(fadeMs).withEndAction(done).start() }
     }
 
     private fun showShelfText(it: ShelfItem?) {
@@ -589,6 +684,7 @@ class HomeActivity : TvActivity() {
             }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = pti(10f) })
         }
         primary.text = if ((it.progress ?: 0.0) > 0.0) "Resume" else "Play"
+        primary.contentDescription = primary.text
         dots.removeAllViews()
         if (items.size > 1) for (k in items.indices) {
             dots.addView(View(this).apply {
@@ -630,6 +726,8 @@ class HomeActivity : TvActivity() {
         // the screensaver: any key only wakes the screen (tvOS), it never also acts on what is underneath
         if (saver != null) { if (event.action == KeyEvent.ACTION_UP) stopSaver(); return true }
         // Who's watching takes the remote until a profile is picked (or Back keeps the current one)
+        val arrow = event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
+        if (event.action == KeyEvent.ACTION_DOWN && (arrow || event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER) && !focusOk() && moving == null) { focusTop(); return true }
         if (overlayUp() && event.keyCode != KeyEvent.KEYCODE_BACK) {
             if (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_SETTINGS) return true
             return super.dispatchKeyEvent(event)
@@ -650,12 +748,7 @@ class HomeActivity : TvActivity() {
                 }
             }
             if (k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_SETTINGS) { openPanel(); return true }
-            if (fullShelf) {
-                val f = currentFocus
-                if (k == KeyEvent.KEYCODE_DPAD_LEFT && f == primary && items.size > 1) { show((index - 1 + items.size) % items.size, 450); return true }
-                if (k == KeyEvent.KEYCODE_DPAD_RIGHT && f == secondary && items.size > 1) { show((index + 1) % items.size, 450); return true }
-                if (k == KeyEvent.KEYCODE_DPAD_DOWN) { backToRow(); return true }
-            }
+            if (arrow && panel == null) return arrow(k)
         }
         return super.dispatchKeyEvent(event)
     }
@@ -670,7 +763,8 @@ class HomeActivity : TvActivity() {
             tileMenu != null -> closeTileMenu()
             folder != null -> closeFolder()
             dockAway -> dockBack()
-            p != null -> p.back()
+            settings != null -> if (settings?.back() == false) closeSettings()
+            p != null -> closePanel()
             moving != null -> endMove()
             fullShelf -> backToRow()
             row > 0 -> tiles.firstOrNull()?.requestFocus()
@@ -678,6 +772,7 @@ class HomeActivity : TvActivity() {
     }
 
     private fun backToRow() {
+        if (fullShelf) leaveFullShelf()
         (tiles.firstOrNull { isEvsiu(it.app.pkg) } ?: tiles.firstOrNull())?.requestFocus()
     }
 
@@ -807,7 +902,7 @@ class HomeActivity : TvActivity() {
     private var lastHomeAt = 0L
 
     /** something laid over Home that owns the remote (no slide, trailer or screensaver under it) */
-    private fun overlayUp() = who != null || switcher != null || tileMenu != null || folder != null
+    private fun overlayUp() = who != null || switcher != null || tileMenu != null || folder != null || settings != null
 
     private var folder: FolderView? = null
 
@@ -833,10 +928,12 @@ class HomeActivity : TvActivity() {
             val right = loc[0] + t.width + pti(40f)
             val x = if (right + w < root.width - pti(40f)) right else (loc[0] - w - pti(40f)).coerceAtLeast(pti(40f))
             root.addView(m, FrameLayout.LayoutParams(w, -2).apply { leftMargin = x; topMargin = loc[1].coerceIn(pti(40f), (root.height - pti(240f)).coerceAtLeast(pti(40f))) })
+            locks()
             m.show()
         }
         folder = v
         root.addView(v, FrameLayout.LayoutParams(-1, -1))
+        locks()
         v.show()
         DiagSender.screen = "home-folder"
     }
@@ -845,7 +942,8 @@ class HomeActivity : TvActivity() {
         val v = folder ?: return
         folder = null
         DiagSender.screen = "home"
-        v.hide { root.removeView(v); (tiles.getOrNull(lastFocusIndex) ?: tiles.firstOrNull())?.requestFocus() }
+        handBack()
+        v.hide { root.removeView(v) }
     }
 
     /** hold OK on a tile (tvOS: hold Select): Move, Hide from Home, App info */
@@ -897,6 +995,7 @@ class HomeActivity : TvActivity() {
         val x = if (right + w < root.width - pti(40f)) right else (loc[0] - w - pti(40f)).coerceAtLeast(pti(40f))
         val y = (loc[1] - pti(20f)).coerceIn(pti(40f), (root.height - pti(320f)).coerceAtLeast(pti(40f)))
         root.addView(m, FrameLayout.LayoutParams(w, -2).apply { leftMargin = x; topMargin = y })
+        locks()
         m.show()
     }
 
@@ -905,22 +1004,21 @@ class HomeActivity : TvActivity() {
         tileMenu = null
         val from = menuFrom
         menuFrom = null
-        m.hide {
-            root.removeView(m)
-            if (moving != null) return@hide
-            // back to the tile it was opened on (Home's or an open folder's)
-            if (from != null && from.isAttachedToWindow) from.requestFocus() else (folder?.tiles?.firstOrNull() ?: tiles.getOrNull(lastFocusIndex) ?: tiles.firstOrNull())?.requestFocus()
-        }
+        locks()
+        // back to the tile it was opened on (Home's or an open folder's)
+        if (from == null || !from.isAttachedToWindow || !from.requestFocus()) focusTop()
+        m.hide { root.removeView(m) }
     }
 
     private fun showSwitcher() {
         if (switcher != null) return
-        val list = prefs.recents.mapNotNull { p -> apps.firstOrNull { it.pkg == p } }.take(8)
+        val list = prefs.recents.mapNotNull { p -> installed.firstOrNull { it.pkg == p } }.take(8)
         if (list.isEmpty()) return
         cancelTrailer()
-        val v = AppSwitcher(this, backdrop, u, list.map { a -> Triple(a, tileArt[a.pkg]?.first, tileArt[a.pkg]?.second) }) { a -> closeSwitcher(); launch(a) }
+        val v = AppSwitcher(this, backdrop, u, list.map { a -> a to tileArt[a.pkg] }) { a -> closeSwitcher(); launch(a) }
         switcher = v
         root.addView(v, FrameLayout.LayoutParams(-1, -1))
+        locks()
         v.show()
         DiagSender.screen = "home-switcher"
     }
@@ -929,7 +1027,8 @@ class HomeActivity : TvActivity() {
         val v = switcher ?: return
         switcher = null
         DiagSender.screen = "home"
-        v.hide { root.removeView(v); (tiles.getOrNull(lastFocusIndex) ?: tiles.firstOrNull())?.requestFocus() }
+        handBack()
+        v.hide { root.removeView(v) }
     }
 
     // ---------------------------------------------------------------------------------------------------------------- Who's watching
@@ -982,6 +1081,7 @@ class HomeActivity : TvActivity() {
     private fun showWho(people: List<Who>) {
         cancelTrailer()
         stopSaver()
+        closeSettings()
         closePanel()
         endMove()
         val v = WhoView(this, backdrop, u, images, people, prefs.pendingWho ?: prefs.lastWho) { p ->
@@ -991,6 +1091,7 @@ class HomeActivity : TvActivity() {
         }
         who = v
         root.addView(v, FrameLayout.LayoutParams(-1, -1))
+        locks()
         v.show()
         DiagSender.screen = "home-who"
     }
@@ -1000,7 +1101,8 @@ class HomeActivity : TvActivity() {
         who = null
         lastKey = System.currentTimeMillis()
         DiagSender.screen = "home"
-        v.hide { root.removeView(v); (tiles.getOrNull(lastFocusIndex) ?: tiles.firstOrNull())?.requestFocus() }
+        handBack()
+        v.hide { root.removeView(v) }
         if (showingEvsiu() && row == 0) items.getOrNull(index)?.let { scheduleTrailer(it) }
     }
 
@@ -1009,18 +1111,42 @@ class HomeActivity : TvActivity() {
     private fun openPanel() {
         if (panel != null) return
         cancelTrailer()
-        val p = ControlPanel(this, backdrop, u, media, io, { closePanel() }, { main.postDelayed({ startSaver() }, 400) }, { main.postDelayed({ askWho(force = true) }, 300) }, { loadApps() })
+        endMove()
+        val p = ControlPanel(this, backdrop, u, io, { closePanel() }, { main.postDelayed({ startSaver() }, 400) }, { main.postDelayed({ askWho(force = true) }, 300) }, { closePanel(); openSettings() })
         panel = p
-        root.addView(p.view, FrameLayout.LayoutParams(pti(ControlPanel.WIDTH), -1, Gravity.END).apply {
-            topMargin = pti(40f); bottomMargin = pti(40f); rightMargin = pti(40f)
-        })
+        root.addView(p.view, FrameLayout.LayoutParams(pti(ControlPanel.WIDTH), -2, Gravity.TOP or Gravity.END).apply { topMargin = pti(50f); rightMargin = pti(50f) })
+        locks()
         p.show()
+        DiagSender.screen = "home-control"
     }
 
     private fun closePanel() {
         val p = panel ?: return
         panel = null
-        p.hide { root.removeView(p.view); (tiles.getOrNull(lastFocusIndex) ?: tiles.firstOrNull())?.requestFocus() }
+        DiagSender.screen = "home"
+        handBack()
+        p.hide { root.removeView(p.view) }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- Settings
+
+    private fun openSettings() {
+        if (settings != null) return
+        cancelTrailer()
+        val v = SettingsPage(this, backdrop, u, media, io, { startSaver() }, { loadApps() })
+        settings = v
+        root.addView(v, FrameLayout.LayoutParams(-1, -1))
+        locks()
+        v.show()
+        DiagSender.screen = "home-settings"
+    }
+
+    private fun closeSettings() {
+        val v = settings ?: return
+        settings = null
+        DiagSender.screen = "home"
+        handBack()
+        v.hide { root.removeView(v) }
     }
 
     companion object {
@@ -1031,6 +1157,8 @@ class HomeActivity : TvActivity() {
         const val BOOT_WAKE_MS = 5 * 60_000L
         /** Who's watching is only asked this soon after the wake (not hours later when Home is next opened) */
         const val WAKE_ASK_MS = 2 * 60_000L
+        /** the remote rests this long on an app before its colours fill the screen */
+        const val APP_ART_MS = 180L
         const val ICON_W = 320f
         const val ICON_H = 192f
         const val GAP = 40f

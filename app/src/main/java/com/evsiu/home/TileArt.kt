@@ -1,0 +1,200 @@
+package com.evsiu.home
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.Drawable
+import android.os.Build
+import android.util.DisplayMetrics
+import com.evsiu.home.core.home.Glyph
+import com.evsiu.home.core.home.StackBlur
+import com.evsiu.home.core.home.TileLook
+import com.evsiu.home.core.home.TileLooks
+
+/**
+ * One tile's picture, drawn once off the main thread at the size it is shown (grown, so a focused tile stays sharp) and kept as GPU
+ * bitmaps, so moving over the grid only moves finished pictures. Two layers where there is something to lift: [back] is the ground,
+ * [front] the glyph or icon, which shifts a little as the tile takes focus. [frost] is the soft full-screen picture and the glass
+ * for this app (Backdrop), made at the same time instead of on every focus move.
+ */
+class TileArt(val back: Bitmap, val front: Bitmap?, val frost: Frost?) {
+    companion object {
+        /** the focused tile's growth: pictures are drawn this much larger than the tile */
+        const val GROW = 1.18f
+
+        /** [wPx] x [hPx]: the tile's size on screen */
+        fun make(c: Context, pkg: String, label: String, wPx: Int, hPx: Int): TileArt {
+            val w = (wPx * GROW).toInt().coerceAtLeast(2)
+            val h = (hPx * GROW).toInt().coerceAtLeast(2)
+            val pm = c.packageManager
+            val look = TileLooks.forApp(pkg, label)
+            if (look != null) return glyph(c, look, w, h)
+            banner(c, pm, pkg)?.let { d ->
+                val b = blank(w, h)
+                cover(Canvas(b), d, w, h)
+                return done(b, null)
+            }
+            return icon(c, pm, pkg, w, h)
+        }
+
+        /** a folder's tile: its first four apps' pictures in a 2 x 2 on dark glass */
+        fun folder(kids: List<TileArt>, wPx: Int, hPx: Int): TileArt {
+            val w = (wPx * GROW).toInt(); val h = (hPx * GROW).toInt()
+            val b = blank(w, h)
+            val c = Canvas(b)
+            ground(c, w, h, 0xFF3E424D.toInt(), 0xFF1E2027.toInt())
+            val pad = w * 0.075f; val gap = w * 0.035f
+            val kw = (w - pad * 2 - gap) / 2; val kh = (h - pad * 2 - gap) / 2
+            val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            for ((i, k) in kids.take(4).withIndex()) {
+                val x = pad + (i % 2) * (kw + gap); val y = pad + (i / 2) * (kh + gap)
+                val r = RectF(x, y, x + kw, y + kh)
+                val clip = android.graphics.Path().apply { addRoundRect(r, kw * 0.09f, kw * 0.09f, android.graphics.Path.Direction.CW) }
+                c.save(); c.clipPath(clip)
+                soft(k.back)?.let { c.drawBitmap(it, null, r, p) }
+                k.front?.let { f -> soft(f)?.let { c.drawBitmap(it, null, r, p) } }
+                c.restore()
+            }
+            return done(b, null)
+        }
+
+        private fun soft(b: Bitmap): Bitmap? = if (Build.VERSION.SDK_INT >= 26 && b.config == Bitmap.Config.HARDWARE) b.copy(Bitmap.Config.ARGB_8888, false) else b
+
+        private fun blank(w: Int, h: Int) = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+
+        private fun ground(c: Canvas, w: Int, h: Int, top: Int, bottom: Int) {
+            val p = Paint(Paint.DITHER_FLAG)
+            p.shader = LinearGradient(0f, 0f, w * 0.25f, h.toFloat(), top, bottom, Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+            // a soft light from above, so a flat colour still looks like a lit surface
+            p.shader = RadialGradient(w * 0.35f, -h * 0.25f, w * 0.85f, intArrayOf(0x4DFFFFFF, 0x14FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+        }
+
+        private fun glyph(c: Context, look: TileLook, w: Int, h: Int): TileArt {
+            val b = blank(w, h)
+            ground(Canvas(b), w, h, look.top, look.bottom)
+            val f = blank(w, h)
+            val s = (h * 0.52f).toInt()
+            val x = (w - s) / 2; val y = (h - s) / 2
+            c.getDrawable(res(look.glyph))?.mutate()?.let { d ->
+                val fc = Canvas(f)
+                d.setTint(0x40000000); d.setBounds(x, y + (h * 0.018f).toInt(), x + s, y + s + (h * 0.018f).toInt()); d.draw(fc)
+                d.setTint(0xFFFFFFFF.toInt()); d.setBounds(x, y, x + s, y + s); d.draw(fc)
+            }
+            return done(b, f)
+        }
+
+        fun res(g: Glyph): Int = when (g) {
+            Glyph.SETTINGS -> R.drawable.g_settings; Glyph.FILES -> R.drawable.g_files; Glyph.MUSIC -> R.drawable.g_music
+            Glyph.VIDEO -> R.drawable.g_video; Glyph.PHOTOS -> R.drawable.g_photos; Glyph.BROWSER -> R.drawable.g_browser
+            Glyph.STORE -> R.drawable.g_store; Glyph.UPDATE -> R.drawable.g_update; Glyph.HOME -> R.drawable.g_home
+            Glyph.CAST -> R.drawable.g_cast; Glyph.REMOTE -> R.drawable.g_remote; Glyph.DISC -> R.drawable.g_disc
+            Glyph.NETWORK -> R.drawable.g_network; Glyph.CLOCK -> R.drawable.g_clock; Glyph.CALENDAR -> R.drawable.g_calendar
+            Glyph.CALCULATOR -> R.drawable.g_calculator; Glyph.DOWNLOAD -> R.drawable.g_download; Glyph.GAME -> R.drawable.g_game
+            Glyph.CAMERA -> R.drawable.g_camera; Glyph.WEATHER -> R.drawable.g_weather; Glyph.SEARCH -> R.drawable.g_search
+            Glyph.TV -> R.drawable.g_tv
+        }
+
+        /** the app's own TV banner, at the sharpest density it ships (the box's own density picks a small one) */
+        private fun banner(c: Context, pm: PackageManager, pkg: String): Drawable? {
+            val i = try { pm.getLeanbackLaunchIntentForPackage(pkg)?.let { pm.resolveActivity(it, 0)?.activityInfo } } catch (_: Exception) { null }
+            val app = try { pm.getApplicationInfo(pkg, 0) } catch (_: Exception) { return null }
+            val id = i?.bannerResource?.takeIf { it != 0 } ?: app.banner
+            return if (id != 0) sharp(pm, pkg, id) else null
+        }
+
+        private fun sharp(pm: PackageManager, pkg: String, id: Int): Drawable? {
+            val r = try { pm.getResourcesForApplication(pkg) } catch (_: Exception) { return null }
+            for (d in intArrayOf(DisplayMetrics.DENSITY_XXXHIGH, 0)) {
+                try { r.getDrawableForDensity(id, d, null)?.let { return it } } catch (_: Exception) { } catch (_: OutOfMemoryError) { }
+            }
+            return null
+        }
+
+        private fun cover(c: Canvas, d: Drawable, w: Int, h: Int) {
+            val iw = d.intrinsicWidth.takeIf { it > 0 } ?: w
+            val ih = d.intrinsicHeight.takeIf { it > 0 } ?: h
+            val s = maxOf(w.toFloat() / iw, h.toFloat() / ih)
+            val dw = (iw * s).toInt() + 1; val dh = (ih * s).toInt() + 1
+            (d as? android.graphics.drawable.BitmapDrawable)?.setFilterBitmap(true)
+            d.setBounds((w - dw) / 2, (h - dh) / 2, (w - dw) / 2 + dw, (h - dh) / 2 + dh)
+            d.draw(c)
+        }
+
+        private fun icon(c: Context, pm: PackageManager, pkg: String, w: Int, h: Int): TileArt {
+            val info = try { pm.getApplicationInfo(pkg, 0) } catch (_: Exception) { null }
+            val d = info?.icon?.takeIf { it != 0 }?.let { sharp(pm, pkg, it) } ?: try { pm.getApplicationIcon(pkg) } catch (_: Exception) { null }
+            val b = blank(w, h)
+            val bc = Canvas(b)
+            if (d == null) return glyph(c, TileLooks.of(Glyph.TV), w, h)
+            if (Build.VERSION.SDK_INT >= 26 && d is AdaptiveIconDrawable && d.foreground != null) {
+                // a layered icon: its own ground fills the whole wide tile, its own picture stands in the middle
+                val side = (h * 1.3f).toInt()
+                val bg = d.background
+                if (bg != null) { bg.setBounds((w - w * 3 / 2) / 2, (h - w * 3 / 2) / 2, (w + w * 3 / 2) / 2, (h + w * 3 / 2) / 2); bg.draw(bc) } else ground(bc, w, h, 0xFF3A3D46.toInt(), 0xFF1B1D23.toInt())
+                val f = blank(w, h)
+                d.foreground.setBounds((w - side) / 2, (h - side) / 2, (w + side) / 2, (h + side) / 2)
+                d.foreground.draw(Canvas(f))
+                return done(b, f)
+            }
+            val small = blank(48, 48)
+            d.setBounds(0, 0, 48, 48); d.draw(Canvas(small))
+            val px = IntArray(48 * 48).also { small.getPixels(it, 0, 48, 0, 0, 48, 48) }
+            val (top, bottom) = TileLooks.ground(px)
+            ground(bc, w, h, top, bottom)
+            val f = blank(w, h)
+            val s = (h * 0.6f).toInt()
+            (d as? android.graphics.drawable.BitmapDrawable)?.setFilterBitmap(true)
+            d.setBounds((w - s) / 2, (h - s) / 2, (w + s) / 2, (h + s) / 2)
+            d.draw(Canvas(f))
+            return done(b, f)
+        }
+
+        private fun done(back: Bitmap, front: Bitmap?): TileArt {
+            val s = blank(160, 90)
+            val c = Canvas(s)
+            val p = Paint(Paint.FILTER_BITMAP_FLAG)
+            c.drawBitmap(back, null, RectF(0f, 0f, 160f, 90f), p)
+            front?.let { c.drawBitmap(it, null, RectF(0f, 0f, 160f, 90f), p) }
+            return TileArt(gpu(back), front?.let { gpu(it) }, Frost.of(s, picture = true))
+        }
+
+        /** moves a finished picture into GPU memory (off the main thread), so the first frame that shows it has nothing to upload */
+        fun gpu(b: Bitmap): Bitmap {
+            if (Build.VERSION.SDK_INT < 26) return b.also { it.prepareToDraw() }
+            val g = try { b.copy(Bitmap.Config.HARDWARE, false) } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+            return if (g != null) { b.recycle(); g } else b
+        }
+    }
+}
+
+/**
+ * A picture blurred for glass: [glass] (240 x 135) is what every glass shape paints its own part of, [luma] its brightness, and
+ * [picture] a softer full-screen version for an app that has no shelf of its own. Made off the main thread, once per picture.
+ */
+class Frost(val glass: Bitmap, val luma: Double, val picture: Bitmap?) {
+    companion object {
+        private const val W = 240
+        private const val H = 135
+
+        fun of(src: Bitmap, picture: Boolean = false): Frost? = try {
+            val small = Bitmap.createScaledBitmap(src, W, H, true)
+            val px = IntArray(W * H)
+            small.getPixels(px, 0, W, 0, 0, W, H)
+            val out = StackBlur.blur(px, W, H, 6)
+            val pic = if (picture) make(StackBlur.blur(px, W, H, 14)) else null
+            if (small != src) small.recycle()
+            Frost(make(out), StackBlur.luma(out, W, 0, 0, W - 1, H - 1), pic)
+        } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+
+        private fun make(px: IntArray) = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).also { it.setPixels(px, 0, W, 0, 0, W, H) }
+    }
+}

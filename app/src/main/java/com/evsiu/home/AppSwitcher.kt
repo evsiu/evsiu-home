@@ -1,7 +1,6 @@
 package com.evsiu.home
 
 import android.content.Context
-import android.graphics.drawable.Drawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -21,7 +20,7 @@ class AppSwitcher(
     context: Context,
     backdrop: Backdrop,
     private val u: Float,
-    apps: List<Triple<AppEntry, Drawable?, Drawable?>>,
+    apps: List<Pair<AppEntry, TileArt?>>,
     private val open: (AppEntry) -> Unit,
 ) : FrameLayout(context) {
     private val spring = PathInterpolator(0.25f, 1.1f, 0.4f, 1f)
@@ -36,15 +35,15 @@ class AppSwitcher(
         row.setPadding(side, (60f * u).toInt(), side, (60f * u).toInt())
         scroll.addView(row, LayoutParams(-2, -2))
         addView(scroll, LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
-        for ((a, banner, icon) in apps) cards += card(a, banner, icon)
+        for ((a, art) in apps) cards += card(a, art)
     }
 
-    private fun card(a: AppEntry, banner: Drawable?, icon: Drawable?): View {
+    private fun card(a: AppEntry, art: TileArt?): View {
         val w = (CARD_W * u).toInt()
         val h = (CARD_W * 0.6f * u).toInt()
-        val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; isFocusable = true; clipChildren = false }
+        val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; isFocusable = true; isFocusableInTouchMode = true; clipChildren = false; defaultFocusHighlightOff(this); contentDescription = a.label }
         // the card (box) takes focus and OK; the tile inside is only its picture
-        val tile = AppTile(context, a, banner, icon, 30f * u).apply { isFocusable = false; isFocusableInTouchMode = false }
+        val tile = AppTile(context, a, art, 30f * u).apply { isFocusable = false; isFocusableInTouchMode = false }
         val name = TextView(context).apply {
             text = a.label
             setTextSize(TypedValue.COMPLEX_UNIT_PX, 28f * u)
@@ -72,7 +71,10 @@ class AppSwitcher(
         cards.firstOrNull()?.requestFocus()
     }
 
-    fun hide(done: () -> Unit) = animate().alpha(0f).setDuration(200).withEndAction(done).start()
+    fun hide(done: () -> Unit) {
+        descendantFocusability = FOCUS_BLOCK_DESCENDANTS
+        animate().alpha(0f).setDuration(200).withEndAction(done).start()
+    }
 
     companion object {
         const val CARD_W = 640f
