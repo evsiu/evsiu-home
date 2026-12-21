@@ -183,3 +183,18 @@ class FoldersTest {
         assertTrue(f.isFolder("folder:1"))
     }
 }
+
+class NowPlayingTest {
+    private val n = com.evsiu.home.core.home.NowPlaying
+
+    @Test
+    fun linesAndPick() {
+        assertEquals("So What" to "Miles Davis · Qobuz", n.lines(" So What ", "Miles Davis", "Qobuz"))
+        assertEquals("Dune" to "evsiu Media", n.lines("Dune", null, "evsiu Media"))
+        assertEquals("X" to "YouTube", n.lines("X", "YouTube", "YouTube"))
+        assertEquals(null, n.lines("  ", "a", "b"))
+        assertEquals("b", n.pick(listOf("a", "b"), { it == "b" }))
+        assertEquals("a", n.pick(listOf("a", "b"), { false }))
+        assertEquals(null, n.pick(emptyList<String>(), { true }))
+    }
+}

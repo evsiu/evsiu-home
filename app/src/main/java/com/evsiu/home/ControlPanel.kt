@@ -122,6 +122,7 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
         }, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = (40f * u).toInt() })
         // tvOS keeps the person switcher at the top of Control Center
         val first = row("Who's watching", "Switch to another evsiu Media profile") { close(); whoNow() }
+        nowPlayingRows()
         whoRow()
         sleepRows()
         row("Wi-Fi and network") { start(Intent(Settings.ACTION_WIFI_SETTINGS)) ?: start(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
@@ -283,6 +284,28 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
         }
         if (first == null) note("Nothing is hidden.")
         first?.requestFocus()
+    }
+
+    /** what is playing in any app, with play / pause and next (NowPlayingAccess.kt); a one-time Notification access row otherwise */
+    private fun nowPlayingRows() {
+        if (!NowPlayingAccess.allowed(a)) {
+            row("Now Playing", "Turn on Notification access for evsiu Home once") {
+                start(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) ?: developer()
+            }
+            return
+        }
+        val n = NowPlayingAccess.current(a) ?: return
+        lateinit var r: TextView
+        fun label(playing: Boolean) = "${n.title}\n${n.sub.ifEmpty { "Now Playing" }}  ·  ${if (playing) "Pause" else "Play"}"
+        var playing = n.playing
+        r = row(n.title, null) {
+            val t = n.controller.transportControls
+            if (playing) t.pause() else t.play()
+            playing = !playing
+            r.text = label(playing)
+        }
+        r.text = label(playing)
+        row("Next") { n.controller.transportControls.skipToNext() }
     }
 
     /** Sleep now (the box and, over HDMI-CEC, the TV) and the sleep timer, through the Zidoo's own service (Box.kt) */
