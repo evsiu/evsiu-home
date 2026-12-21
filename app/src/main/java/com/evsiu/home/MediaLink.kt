@@ -61,6 +61,18 @@ class HomePrefs(context: Context) {
     var lastWho: String?
         get() = sp.getString("lastWho", null)
         set(v) = sp.edit().putString("lastWho", v).apply()
+    /** the focus tick (Clicks.kt), on by default like tvOS */
+    var clicks: Boolean
+        get() = sp.getBoolean("clicks", true)
+        set(v) = sp.edit().putBoolean("clicks", v).apply()
+    /** apps hidden from Home (hold OK > Hide from Home); Control Center lists them to bring back */
+    var hidden: Set<String>
+        get() = sp.getString("hidden", null)?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
+        set(v) = sp.edit().putString("hidden", v.joinToString(",")).apply()
+    /** apps opened from Home, most recent first (the app switcher) */
+    var recents: List<String>
+        get() = sp.getString("recents", null)?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
+        set(v) = sp.edit().putString("recents", v.joinToString(",")).apply()
     /** when the sleep timer puts the box to sleep (wall clock ms), 0 = off (Box.kt SleepTimer) */
     var sleepAt: Long
         get() = sp.getLong("sleepAt", 0L)

@@ -26,9 +26,9 @@ object Dock {
      * The whole grid, row by row (the first [SIZE] entries are the glass row). [saved] is the person's own order (package names);
      * apps they haven't placed yet follow in label order; uninstalled ones drop out.
      */
-    fun arrange(installed: List<AppEntry>, saved: List<String>): List<AppEntry> {
+    fun arrange(installed: List<AppEntry>, saved: List<String>, hidden: Set<String> = emptySet()): List<AppEntry> {
         val byPkg = LinkedHashMap<String, AppEntry>()
-        for (a in installed) if (a.pkg !in HIDDEN && a.label.isNotBlank()) byPkg.putIfAbsent(a.pkg, a)
+        for (a in installed) if (a.pkg !in HIDDEN && !(a.pkg in hidden && canHide(a.pkg)) && a.label.isNotBlank()) byPkg.putIfAbsent(a.pkg, a)
         val out = ArrayList<AppEntry>()
         val placed = HashSet<String>()
         if (saved.isNotEmpty()) {
@@ -43,6 +43,15 @@ object Dock {
         out += byPkg.values.filter { it.pkg !in placed }.sortedBy { it.label.lowercase() }
         return out
     }
+
+    /**
+     * Hide from Home (the hold-OK menu, like tvOS's). evsiu Media and Settings always stay, so there is always a way back to
+     * everything; hidden apps are listed in Control Center to bring back.
+     */
+    fun canHide(pkg: String): Boolean = !pkg.startsWith("com.evsiu.") && pkg != "com.android.tv.settings" && pkg != "com.android.settings"
+
+    /** the app switcher's list: most recent first, each app once, at most [max] */
+    fun recent(list: List<String>, opened: String, max: Int = 8): List<String> = (listOf(opened) + list.filter { it != opened }).take(max)
 
     /** move the app at [from] to [to] (edit mode); returns the new package order to save */
     fun move(order: List<AppEntry>, from: Int, to: Int): List<String> {

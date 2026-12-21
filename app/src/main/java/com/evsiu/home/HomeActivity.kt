@@ -104,8 +104,8 @@ class HomeActivity : TvActivity() {
             // a trailer playing or about to start holds the slide (it moves on by itself when the trailer ends)
             val busy = trailer.playing || trailerFor != null
             val saverMs = prefs.saverMin * 60_000L
-            if (saverMs > 0 && saver == null && who == null && System.currentTimeMillis() - lastKey > saverMs && hasWindowFocus()) { startSaver(); main.postDelayed(this, ADVANCE_MS); return }
-            if (idle && !busy && who == null && items.size > 1 && showingEvsiu() && row == 0 && moving == null && panel == null) show((index + 1) % items.size, 900)
+            if (saverMs > 0 && saver == null && !overlayUp() && System.currentTimeMillis() - lastKey > saverMs && hasWindowFocus()) { startSaver(); main.postDelayed(this, ADVANCE_MS); return }
+            if (idle && !busy && !overlayUp() && items.size > 1 && showingEvsiu() && row == 0 && moving == null && panel == null) show((index + 1) % items.size, 900)
             main.postDelayed(this, ADVANCE_MS)
         }
     }
@@ -122,6 +122,9 @@ class HomeActivity : TvActivity() {
         images = HomeImages({ url -> allowed(url) }, resources.displayMetrics.widthPixels.coerceAtMost(MAX_ART_W))
         build()
         setContentView(root)
+        clicks = Clicks(this)
+        // one soft tick per focus move anywhere on Home (tiles, buttons, Control Center, menus)
+        root.viewTreeObserver.addOnGlobalFocusChangeListener { old, new -> if (old != null && new != null && saver == null) clicks?.focus() }
         // Who's watching on wake: the screen coming on, or this process starting soon after the box booted (the Zidoo's power
         // key shuts it down fully, so a boot is its wake)
         val f = IntentFilter(Intent.ACTION_SCREEN_ON)
@@ -158,6 +161,7 @@ class HomeActivity : TvActivity() {
 
     override fun onDestroy() {
         try { unregisterReceiver(wake) } catch (_: Exception) { }
+        clicks?.release()
         images?.close()
         io.shutdownNow()
         super.onDestroy()
@@ -167,6 +171,13 @@ class HomeActivity : TvActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (who != null) return
+        // Home twice quickly: the app switcher (tvOS: the TV button twice)
+        val now = SystemClock.uptimeMillis()
+        val twice = now - lastHomeAt < DOUBLE_HOME_MS
+        lastHomeAt = now
+        if (switcher != null) { closeSwitcher(); return }
+        closeTileMenu()
+        if (twice) { closePanel(); endMove(); showSwitcher(); return }
         closePanel()
         endMove()
         tiles.firstOrNull()?.requestFocus()
@@ -332,10 +343,13 @@ class HomeActivity : TvActivity() {
             if (isEvsiu(pkg) || pkg == packageName || found.containsKey(pkg) || pkg == "com.android.settings" || pkg == "com.android.tv.settings") continue
             found[pkg] = AppEntry(pkg, ri.loadLabel(pm).toString())
         }
-        return Dock.arrange(found.values.toList(), prefs.order)
+        return Dock.arrange(found.values.toList(), prefs.order, prefs.hidden)
     }
 
+    private var tileArt: Map<String, Pair<Drawable?, Drawable?>> = emptyMap()
+
     private fun buildTiles(art: Map<String, Pair<Drawable?, Drawable?>>) {
+        tileArt = art
         val had = (currentFocus as? AppTile)?.app?.pkg
         tiles.forEach { grid.removeView(it) }
         tiles.clear()
@@ -344,7 +358,7 @@ class HomeActivity : TvActivity() {
             val t = AppTile(this, a, banner, icon, pt(22f))
             t.id = View.generateViewId()
             t.setOnClickListener { if (moving == t) endMove() else launch(a) }
-            t.setOnLongClickListener { startMove(t); true }
+            t.setOnLongClickListener { openTileMenu(t); true }
             t.onFocusChangeListener = View.OnFocusChangeListener { v, has -> tileFocus(v as AppTile, has) }
             grid.addView(t, i.coerceAtMost(grid.childCount), FrameLayout.LayoutParams(pti(ICON_W), pti(ICON_H)))
             tiles += t
@@ -403,6 +417,7 @@ class HomeActivity : TvActivity() {
 
     private fun launch(a: AppEntry) {
         // a Who's watching pick evsiu Media hasn't had yet goes with this launch (it signs that profile in, then shows Home)
+        prefs.recents = Dock.recent(prefs.recents, a.pkg)
         if (isEvsiu(a.pkg)) prefs.pendingWho?.let { pick ->
             cancelTrailer()
             if (media.open(WhoIsWatching.wrap(null, pick)!!)) { prefs.pendingWho = null; return }
@@ -587,6 +602,7 @@ class HomeActivity : TvActivity() {
     private fun open(it: ShelfItem, play: Boolean) {
         cancelTrailer()
         val uri = if (play) "evsiu://play/${it.id}" else "evsiu://title/${it.kind}/${it.id}"
+        media.pkg?.let { p -> prefs.recents = Dock.recent(prefs.recents, p) }
         val pick = prefs.pendingWho
         if (media.open(WhoIsWatching.wrap(uri, pick)!!) && pick != null) prefs.pendingWho = null
     }
@@ -599,7 +615,7 @@ class HomeActivity : TvActivity() {
         // the screensaver: any key only wakes the screen (tvOS), it never also acts on what is underneath
         if (saver != null) { if (event.action == KeyEvent.ACTION_UP) stopSaver(); return true }
         // Who's watching takes the remote until a profile is picked (or Back keeps the current one)
-        if (who != null && event.keyCode != KeyEvent.KEYCODE_BACK) {
+        if ((who != null || switcher != null || tileMenu != null) && event.keyCode != KeyEvent.KEYCODE_BACK) {
             if (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_SETTINGS) return true
             return super.dispatchKeyEvent(event)
         }
@@ -635,6 +651,8 @@ class HomeActivity : TvActivity() {
         val p = panel
         when {
             who != null -> closeWho()
+            switcher != null -> closeSwitcher()
+            tileMenu != null -> closeTileMenu()
             dockAway -> dockBack()
             p != null -> p.back()
             moving != null -> endMove()
@@ -689,7 +707,7 @@ class HomeActivity : TvActivity() {
     }
 
     private fun trailerAllowed(): Boolean =
-        !isFinishing && hasWindowFocus() && showingEvsiu() && row == 0 && panel == null && moving == null &&
+        !isFinishing && hasWindowFocus() && showingEvsiu() && row == 0 && panel == null && moving == null && !overlayUp() &&
             System.currentTimeMillis() - lastKey < Trailer.UNATTENDED_MS && server != null
 
     private fun scheduleTrailer(it: ShelfItem) {
@@ -762,6 +780,70 @@ class HomeActivity : TvActivity() {
         lastKey = System.currentTimeMillis()
         if (!fullShelf) grid.animate().translationY(0f).alpha(1f).setDuration(380).setInterpolator(spring).start()
         if (trailer.playing) { main.removeCallbacks(dockAwayRun); main.postDelayed(dockAwayRun, Trailer.DOCK_AWAY_MS) }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- hold-OK menu, app switcher
+
+    private var clicks: Clicks? = null
+    private var tileMenu: TileMenu? = null
+    private var switcher: AppSwitcher? = null
+    private var lastHomeAt = 0L
+
+    /** something laid over Home that owns the remote (no slide, trailer or screensaver under it) */
+    private fun overlayUp() = who != null || switcher != null || tileMenu != null
+
+    /** hold OK on a tile (tvOS: hold Select): Move, Hide from Home, App info */
+    private fun openTileMenu(t: AppTile) {
+        if (tileMenu != null || moving != null) return
+        cancelTrailer()
+        val a = t.app
+        val choices = ArrayList<Pair<String, () -> Unit>>()
+        choices += "Move" to { closeTileMenu(); startMove(t) }
+        if (Dock.canHide(a.pkg)) choices += "Hide from Home" to {
+            prefs.hidden = prefs.hidden + a.pkg
+            closeTileMenu()
+            apps = apps.filter { it.pkg != a.pkg }
+            buildTiles(tileArt)
+        }
+        choices += "App info" to {
+            closeTileMenu()
+            try { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + a.pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
+        }
+        val m = TileMenu(this, backdrop, u, choices)
+        tileMenu = m
+        // beside the tile: to its right, or to its left near the screen's right edge; never off screen
+        val loc = IntArray(2).also { t.getLocationInWindow(it) }
+        val w = pti(TileMenu.WIDTH)
+        val right = loc[0] + t.width + pti(40f)
+        val x = if (right + w < root.width - pti(40f)) right else (loc[0] - w - pti(40f)).coerceAtLeast(pti(40f))
+        val y = (loc[1] - pti(20f)).coerceIn(pti(40f), (root.height - pti(320f)).coerceAtLeast(pti(40f)))
+        root.addView(m, FrameLayout.LayoutParams(w, -2).apply { leftMargin = x; topMargin = y })
+        m.show()
+    }
+
+    private fun closeTileMenu() {
+        val m = tileMenu ?: return
+        tileMenu = null
+        m.hide { root.removeView(m); if (moving == null) (tiles.getOrNull(lastFocusIndex) ?: tiles.firstOrNull())?.requestFocus() }
+    }
+
+    private fun showSwitcher() {
+        if (switcher != null) return
+        val list = prefs.recents.mapNotNull { p -> apps.firstOrNull { it.pkg == p } }.take(8)
+        if (list.isEmpty()) return
+        cancelTrailer()
+        val v = AppSwitcher(this, backdrop, u, list.map { a -> Triple(a, tileArt[a.pkg]?.first, tileArt[a.pkg]?.second) }) { a -> closeSwitcher(); launch(a) }
+        switcher = v
+        root.addView(v, FrameLayout.LayoutParams(-1, -1))
+        v.show()
+        DiagSender.screen = "home-switcher"
+    }
+
+    private fun closeSwitcher() {
+        val v = switcher ?: return
+        switcher = null
+        DiagSender.screen = "home"
+        v.hide { root.removeView(v); (tiles.getOrNull(lastFocusIndex) ?: tiles.firstOrNull())?.requestFocus() }
     }
 
     // ---------------------------------------------------------------------------------------------------------------- Who's watching
@@ -841,7 +923,7 @@ class HomeActivity : TvActivity() {
     private fun openPanel() {
         if (panel != null) return
         cancelTrailer()
-        val p = ControlPanel(this, backdrop, u, media, io, { closePanel() }, { main.postDelayed({ startSaver() }, 400) }, { main.postDelayed({ askWho(force = true) }, 300) })
+        val p = ControlPanel(this, backdrop, u, media, io, { closePanel() }, { main.postDelayed({ startSaver() }, 400) }, { main.postDelayed({ askWho(force = true) }, 300) }, { loadApps() })
         panel = p
         root.addView(p.view, FrameLayout.LayoutParams(pti(ControlPanel.WIDTH), -1, Gravity.END).apply {
             topMargin = pti(40f); bottomMargin = pti(40f); rightMargin = pti(40f)
@@ -857,6 +939,8 @@ class HomeActivity : TvActivity() {
 
     companion object {
         const val ADVANCE_MS = 9000L
+        /** two Home presses this close together open the app switcher */
+        const val DOUBLE_HOME_MS = 600L
         /** a boot this recent counts as waking the box */
         const val BOOT_WAKE_MS = 5 * 60_000L
         /** Who's watching is only asked this soon after the wake (not hours later when Home is next opened) */

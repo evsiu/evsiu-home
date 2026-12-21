@@ -134,3 +134,24 @@ class BoxPowerTest {
         assertEquals("In 1 h 30 min", p.label(90 * 60_000L - 5_000, 0))
     }
 }
+
+class DockHideTest {
+    private val d = com.evsiu.home.core.home.Dock
+    private fun e(p: String, l: String) = com.evsiu.home.core.home.AppEntry(p, l)
+
+    @Test
+    fun hiddenAppsLeaveButEvsiuAndSettingsStay() {
+        val apps = listOf(e("com.evsiu.cinema.tv", "evsiu Media"), e("com.android.tv.settings", "Settings"), e("com.netflix.ninja", "Netflix"), e("org.x", "X"))
+        val got = d.arrange(apps, listOf("com.evsiu.cinema.tv", "com.android.tv.settings", "com.netflix.ninja", "org.x"), setOf("com.netflix.ninja", "com.evsiu.cinema.tv", "com.android.tv.settings"))
+        assertEquals(listOf("com.evsiu.cinema.tv", "com.android.tv.settings", "org.x"), got.map { it.pkg })
+        assertTrue(!d.canHide("com.evsiu.home"))
+        assertTrue(d.canHide("com.netflix.ninja"))
+    }
+
+    @Test
+    fun recentsMostRecentFirstOnceEach() {
+        assertEquals(listOf("b", "a", "c"), d.recent(listOf("a", "b", "c"), "b"))
+        assertEquals(listOf("z", "a"), d.recent(listOf("a"), "z"))
+        assertEquals(8, d.recent((1..20).map { "p$it" }, "q").size)
+    }
+}

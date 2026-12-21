@@ -31,7 +31,7 @@ import java.util.concurrent.ExecutorService
  *  - Who's watching (switch profile now, ask on wake on/off), Sleep, Sleep timer, Wi-Fi and network.
  *  - Screen saver (idle time, start now, the box's own screen saver settings), Settings, Choose home app.
  */
-class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: Float, private val media: MediaLink, private val io: ExecutorService, private val close: () -> Unit, private val saverNow: () -> Unit = {}, private val whoNow: () -> Unit = {}) {
+class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: Float, private val media: MediaLink, private val io: ExecutorService, private val close: () -> Unit, private val saverNow: () -> Unit = {}, private val whoNow: () -> Unit = {}, private val appsChanged: () -> Unit = {}) {
     val view = FrameLayout(a)
     private val glass = GlassView(a, backdrop, 40f * u, strong = true)
     private val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
@@ -126,6 +126,9 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
         sleepRows()
         row("Wi-Fi and network") { start(Intent(Settings.ACTION_WIFI_SETTINGS)) ?: start(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
         row("Device info", "Picture, sound and network, measured") { deviceInfo() }
+        clicksRow()
+        val hiddenCount = HomePrefs(a).hidden.size
+        if (hiddenCount > 0) row("Hidden apps", if (hiddenCount == 1) "1 app" else "$hiddenCount apps") { hiddenApps() }
         row("Developer", "Hidden settings this box still has") { developer() }
         dvRow()
         updateRow()
@@ -247,6 +250,39 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
             prefs.saverMin = next
             r.text = "Screen saver\n" + com.evsiu.home.core.home.Aerials.label(next)
         }
+    }
+
+    private fun clicksRow() {
+        val prefs = HomePrefs(a)
+        fun label(on: Boolean) = if (on) "On" else "Off"
+        lateinit var r: TextView
+        r = row("Click sounds", label(prefs.clicks)) {
+            prefs.clicks = !prefs.clicks
+            r.text = "Click sounds\n" + label(prefs.clicks)
+        }
+    }
+
+    /** apps hidden from Home; OK brings one back */
+    private fun hiddenApps() {
+        page = "hidden"
+        list.removeAllViews()
+        heading("Hidden apps")
+        note("OK puts an app back on Home.")
+        val prefs = HomePrefs(a)
+        val pm = a.packageManager
+        var first: View? = null
+        for (p in prefs.hidden.sorted()) {
+            val label = try { pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString() } catch (_: Exception) { p }
+            lateinit var r: TextView
+            r = row(label, "Hidden") {
+                prefs.hidden = prefs.hidden - p
+                r.text = "$label\nBack on Home"
+                appsChanged()
+            }
+            if (first == null) first = r
+        }
+        if (first == null) note("Nothing is hidden.")
+        first?.requestFocus()
     }
 
     /** Sleep now (the box and, over HDMI-CEC, the TV) and the sleep timer, through the Zidoo's own service (Box.kt) */
