@@ -71,3 +71,41 @@ class AerialsTest {
         assertTrue(a != com.evsiu.home.core.home.Aerials.parse(big, server, 20261222L).map { it.id })
     }
 }
+
+class WhoIsWatchingTest {
+    private val server = "http://192.168.1.10:8473"
+
+    @Test
+    fun profilesWithTheirPicturesOnOurServerOnly() {
+        val json = """[{"id":"a1b2","name":"Edison","tile":{"kind":"url","url":"/api/img?src=jfu%3Aa1b2%3At1"}},
+            {"id":"c3d4","name":" Kids ","image":{"kind":"url","url":"https://evil.example/x.png"}},
+            {"id":"bad id","name":"X"},{"id":"e5","name":""},{"id":"a1b2","name":"Again"}]"""
+        val w = com.evsiu.home.core.home.WhoIsWatching.parse(json, server)
+        assertEquals(listOf("a1b2", "c3d4"), w.map { it.id })
+        assertEquals("$server/api/img?src=jfu%3Aa1b2%3At1", w[0].picture)
+        assertEquals("Kids", w[1].name)
+        assertEquals(null, w[1].picture)
+        assertEquals(emptyList(), com.evsiu.home.core.home.WhoIsWatching.parse("{}", server))
+    }
+
+    @Test
+    fun askOnlyWithTwoOrMoreAndWhenOn() {
+        val w = com.evsiu.home.core.home.WhoIsWatching
+        assertTrue(w.shouldAsk(2, true))
+        assertTrue(!w.shouldAsk(1, true))
+        assertTrue(!w.shouldAsk(3, false))
+        assertEquals("E", w.initial(" edison"))
+        assertEquals(w.color("Edison"), w.color("Edison"))
+    }
+
+    @Test
+    fun pickWrapsTheNextLink() {
+        val w = com.evsiu.home.core.home.WhoIsWatching
+        assertEquals("evsiu://profiles?pick=a1b2&next=%2Fplay%2Ftmdb-movie-1", w.wrap("evsiu://play/tmdb-movie-1", "a1b2"))
+        assertEquals("evsiu://profiles?pick=a1b2&next=%2Ftitle%2Fshow%2Fx9", w.wrap("evsiu://title/show/x9", "a1b2"))
+        assertEquals("evsiu://profiles?pick=a1b2&next=%2F", w.wrap(null, "a1b2"))
+        assertEquals("evsiu://profiles?pick=a1b2&next=%2F", w.wrap("evsiu://search?q=x", "a1b2"))
+        assertEquals("evsiu://play/x", w.wrap("evsiu://play/x", null))
+        assertEquals("evsiu://play/x", w.wrap("evsiu://play/x", "no good"))
+    }
+}

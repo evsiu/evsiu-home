@@ -1,7 +1,10 @@
 package com.evsiu.home
 
 import android.animation.ObjectAnimator
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Typeface
@@ -12,6 +15,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
@@ -27,6 +31,8 @@ import com.evsiu.home.core.home.Dock
 import com.evsiu.home.core.home.Shelf
 import com.evsiu.home.core.home.ShelfItem
 import com.evsiu.home.core.home.Trailer
+import com.evsiu.home.core.home.Who
+import com.evsiu.home.core.home.WhoIsWatching
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -98,8 +104,8 @@ class HomeActivity : TvActivity() {
             // a trailer playing or about to start holds the slide (it moves on by itself when the trailer ends)
             val busy = trailer.playing || trailerFor != null
             val saverMs = prefs.saverMin * 60_000L
-            if (saverMs > 0 && saver == null && System.currentTimeMillis() - lastKey > saverMs && hasWindowFocus()) { startSaver(); main.postDelayed(this, ADVANCE_MS); return }
-            if (idle && !busy && items.size > 1 && showingEvsiu() && row == 0 && moving == null && panel == null) show((index + 1) % items.size, 900)
+            if (saverMs > 0 && saver == null && who == null && System.currentTimeMillis() - lastKey > saverMs && hasWindowFocus()) { startSaver(); main.postDelayed(this, ADVANCE_MS); return }
+            if (idle && !busy && who == null && items.size > 1 && showingEvsiu() && row == 0 && moving == null && panel == null) show((index + 1) % items.size, 900)
             main.postDelayed(this, ADVANCE_MS)
         }
     }
@@ -116,6 +122,11 @@ class HomeActivity : TvActivity() {
         images = HomeImages({ url -> allowed(url) }, resources.displayMetrics.widthPixels.coerceAtMost(MAX_ART_W))
         build()
         setContentView(root)
+        // Who's watching on wake: the screen coming on, or this process starting soon after the box booted (the Zidoo's power
+        // key shuts it down fully, so a boot is its wake)
+        val f = IntentFilter(Intent.ACTION_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(wake, f, RECEIVER_NOT_EXPORTED) else registerReceiver(wake, f)
+        if (SystemClock.elapsedRealtime() < BOOT_WAKE_MS) wokeAt = SystemClock.elapsedRealtime()
     }
 
     override fun onResume() {
@@ -126,6 +137,7 @@ class HomeActivity : TvActivity() {
         loadShelf()
         main.removeCallbacks(advance)
         main.postDelayed(advance, ADVANCE_MS)
+        maybeAskWho()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -145,6 +157,7 @@ class HomeActivity : TvActivity() {
     }
 
     override fun onDestroy() {
+        try { unregisterReceiver(wake) } catch (_: Exception) { }
         images?.close()
         io.shutdownNow()
         super.onDestroy()
@@ -153,6 +166,7 @@ class HomeActivity : TvActivity() {
     /** Home pressed while already home: back to the first app (tvOS does the same) */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (who != null) return
         closePanel()
         endMove()
         tiles.firstOrNull()?.requestFocus()
@@ -388,6 +402,11 @@ class HomeActivity : TvActivity() {
     }
 
     private fun launch(a: AppEntry) {
+        // a Who's watching pick evsiu Media hasn't had yet goes with this launch (it signs that profile in, then shows Home)
+        if (isEvsiu(a.pkg)) prefs.pendingWho?.let { pick ->
+            cancelTrailer()
+            if (media.open(WhoIsWatching.wrap(null, pick)!!)) { prefs.pendingWho = null; return }
+        }
         val pm = packageManager
         val i = pm.getLeanbackLaunchIntentForPackage(a.pkg) ?: pm.getLaunchIntentForPackage(a.pkg)
             ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(a.pkg).takeIf { it.resolveActivity(pm) != null }
@@ -568,7 +587,8 @@ class HomeActivity : TvActivity() {
     private fun open(it: ShelfItem, play: Boolean) {
         cancelTrailer()
         val uri = if (play) "evsiu://play/${it.id}" else "evsiu://title/${it.kind}/${it.id}"
-        media.open(uri)
+        val pick = prefs.pendingWho
+        if (media.open(WhoIsWatching.wrap(uri, pick)!!) && pick != null) prefs.pendingWho = null
     }
 
     // ---------------------------------------------------------------------------------------------------------------- keys
@@ -578,6 +598,11 @@ class HomeActivity : TvActivity() {
         lastKey = System.currentTimeMillis()
         // the screensaver: any key only wakes the screen (tvOS), it never also acts on what is underneath
         if (saver != null) { if (event.action == KeyEvent.ACTION_UP) stopSaver(); return true }
+        // Who's watching takes the remote until a profile is picked (or Back keeps the current one)
+        if (who != null && event.keyCode != KeyEvent.KEYCODE_BACK) {
+            if (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_SETTINGS) return true
+            return super.dispatchKeyEvent(event)
+        }
         if (event.action == KeyEvent.ACTION_DOWN) DiagSender.onKey(if (panel != null) "home-control" else if (fullShelf) "home-shelf" else "home")
         val k = event.keyCode
         if (k == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event) // TvActivity: onBack (predictive back on API 33+)
@@ -609,6 +634,7 @@ class HomeActivity : TvActivity() {
         lastKey = System.currentTimeMillis()
         val p = panel
         when {
+            who != null -> closeWho()
             dockAway -> dockBack()
             p != null -> p.back()
             moving != null -> endMove()
@@ -738,12 +764,84 @@ class HomeActivity : TvActivity() {
         if (trailer.playing) { main.removeCallbacks(dockAwayRun); main.postDelayed(dockAwayRun, Trailer.DOCK_AWAY_MS) }
     }
 
+    // ---------------------------------------------------------------------------------------------------------------- Who's watching
+
+    private var who: WhoView? = null
+    /** when the box last woke (elapsedRealtime), 0 = already asked; the question only counts for a short while after */
+    private var wokeAt = 0L
+    private var askingWho = false
+    private val wake = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            if (i.action != Intent.ACTION_SCREEN_ON) return
+            wokeAt = SystemClock.elapsedRealtime()
+            stopSaver()
+            if (hasWindowFocus()) maybeAskWho()
+        }
+    }
+
+    private fun maybeAskWho() {
+        val at = wokeAt
+        if (at == 0L) return
+        if (SystemClock.elapsedRealtime() - at > WAKE_ASK_MS) { wokeAt = 0L; return }
+        if (!prefs.whoOnWake) { wokeAt = 0L; return }
+        wokeAt = 0L
+        askWho(force = false)
+    }
+
+    /** reads evsiu Media's profiles and asks, when there is more than one (always when opened from Control Center) */
+    private fun askWho(force: Boolean) {
+        if (who != null || askingWho || isFinishing) return
+        askingWho = true
+        io.execute {
+            val cfg = media.config()
+            val srv = cfg?.server
+            val people = if (srv == null) emptyList() else try {
+                val c = URL(srv + WhoIsWatching.PATH).openConnection() as HttpURLConnection
+                c.connectTimeout = 5000; c.readTimeout = 8000
+                c.setRequestProperty("Accept", "application/json")
+                cfg.session?.let { s -> c.setRequestProperty("x-evsiu-session", s) }
+                try { if (c.responseCode == 200) WhoIsWatching.parse(c.inputStream.bufferedReader().use { it.readText() }, srv) else emptyList() } finally { c.disconnect() }
+            } catch (_: Exception) { emptyList() }
+            main.post {
+                askingWho = false
+                if (isFinishing || who != null) return@post
+                if (people.isEmpty() || (!force && !WhoIsWatching.shouldAsk(people.size, prefs.whoOnWake))) return@post
+                showWho(people)
+            }
+        }
+    }
+
+    private fun showWho(people: List<Who>) {
+        cancelTrailer()
+        stopSaver()
+        closePanel()
+        endMove()
+        val v = WhoView(this, backdrop, u, images, people, prefs.pendingWho ?: prefs.lastWho) { p ->
+            prefs.lastWho = p.id
+            prefs.pendingWho = p.id
+            closeWho()
+        }
+        who = v
+        root.addView(v, FrameLayout.LayoutParams(-1, -1))
+        v.show()
+        DiagSender.screen = "home-who"
+    }
+
+    private fun closeWho() {
+        val v = who ?: return
+        who = null
+        lastKey = System.currentTimeMillis()
+        DiagSender.screen = "home"
+        v.hide { root.removeView(v); (tiles.getOrNull(lastFocusIndex) ?: tiles.firstOrNull())?.requestFocus() }
+        if (showingEvsiu() && row == 0) items.getOrNull(index)?.let { scheduleTrailer(it) }
+    }
+
     // ---------------------------------------------------------------------------------------------------------------- Control Center
 
     private fun openPanel() {
         if (panel != null) return
         cancelTrailer()
-        val p = ControlPanel(this, backdrop, u, media, io, { closePanel() }, { main.postDelayed({ startSaver() }, 400) })
+        val p = ControlPanel(this, backdrop, u, media, io, { closePanel() }, { main.postDelayed({ startSaver() }, 400) }, { main.postDelayed({ askWho(force = true) }, 300) })
         panel = p
         root.addView(p.view, FrameLayout.LayoutParams(pti(ControlPanel.WIDTH), -1, Gravity.END).apply {
             topMargin = pti(40f); bottomMargin = pti(40f); rightMargin = pti(40f)
@@ -759,6 +857,10 @@ class HomeActivity : TvActivity() {
 
     companion object {
         const val ADVANCE_MS = 9000L
+        /** a boot this recent counts as waking the box */
+        const val BOOT_WAKE_MS = 5 * 60_000L
+        /** Who's watching is only asked this soon after the wake (not hours later when Home is next opened) */
+        const val WAKE_ASK_MS = 2 * 60_000L
         const val ICON_W = 320f
         const val ICON_H = 192f
         const val GAP = 40f

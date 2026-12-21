@@ -53,4 +53,16 @@ class HomePrefs(context: Context) {
     var saverMin: Int
         get() = sp.getInt("saverMin", com.evsiu.home.core.home.Aerials.DEFAULT_MIN)
         set(v) = sp.edit().putInt("saverMin", v).apply()
+    /** Who's watching when the box wakes (core/home/WhoIsWatching.kt); on unless turned off in Control Center */
+    var whoOnWake: Boolean
+        get() = sp.getBoolean("whoOnWake", true)
+        set(v) = sp.edit().putBoolean("whoOnWake", v).apply()
+    /** the profile picked last (focused first next time) */
+    var lastWho: String?
+        get() = sp.getString("lastWho", null)
+        set(v) = sp.edit().putString("lastWho", v).apply()
+    /** a pick evsiu Media has not been told about yet: handed over with the next link into it */
+    var pendingWho: String?
+        get() = sp.getString("pendingWho", null)
+        set(v) = sp.edit().putString("pendingWho", v).apply()
 }

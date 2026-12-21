@@ -28,9 +28,10 @@ import java.util.concurrent.ExecutorService
  *  - Device info: what the box, TV and soundbar really support (measured by evsiu Media, the same report its server logs).
  *  - Developer: the settings screens this firmware hides from its menus but still has (only ones that open here are listed).
  *    No app can switch network debugging on by itself; Android keeps that for the system.
+ *  - Who's watching (switch profile now, ask on wake on/off).
  *  - Screen saver (idle time, start now, the box's own screen saver settings), Settings, Choose home app.
  */
-class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: Float, private val media: MediaLink, private val io: ExecutorService, private val close: () -> Unit, private val saverNow: () -> Unit = {}) {
+class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: Float, private val media: MediaLink, private val io: ExecutorService, private val close: () -> Unit, private val saverNow: () -> Unit = {}, private val whoNow: () -> Unit = {}) {
     val view = FrameLayout(a)
     private val glass = GlassView(a, backdrop, 40f * u, strong = true)
     private val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
@@ -119,7 +120,10 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
             setTextSize(TypedValue.COMPLEX_UNIT_PX, 26f * u)
             setTextColor(0xB3FFFFFF.toInt())
         }, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = (40f * u).toInt() })
-        val first = row("Device info", "Picture, sound and network, measured") { deviceInfo() }
+        // tvOS keeps the person switcher at the top of Control Center
+        val first = row("Who's watching", "Switch to another evsiu Media profile") { close(); whoNow() }
+        whoRow()
+        row("Device info", "Picture, sound and network, measured") { deviceInfo() }
         row("Developer", "Hidden settings this box still has") { developer() }
         dvRow()
         updateRow()
@@ -240,6 +244,17 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
             val next = c[(c.indexOf(prefs.saverMin) + 1).mod(c.size)]
             prefs.saverMin = next
             r.text = "Screen saver\n" + com.evsiu.home.core.home.Aerials.label(next)
+        }
+    }
+
+    /** Who's watching each time the box wakes (core/home/WhoIsWatching.kt), on by default like tvOS */
+    private fun whoRow() {
+        val prefs = HomePrefs(a)
+        fun label(on: Boolean) = if (on) "Ask when the box wakes: On" else "Ask when the box wakes: Off"
+        lateinit var r: TextView
+        r = row("Who's watching on wake", label(prefs.whoOnWake)) {
+            prefs.whoOnWake = !prefs.whoOnWake
+            r.text = "Who's watching on wake\n" + label(prefs.whoOnWake)
         }
     }
 
