@@ -28,6 +28,7 @@ import android.widget.TextView
 import com.evsiu.home.core.home.AppEntry
 import com.evsiu.home.core.home.Badges
 import com.evsiu.home.core.home.Dock
+import com.evsiu.home.core.home.Folders
 import com.evsiu.home.core.home.Shelf
 import com.evsiu.home.core.home.ShelfItem
 import com.evsiu.home.core.home.Trailer
@@ -177,6 +178,7 @@ class HomeActivity : TvActivity() {
         lastHomeAt = now
         if (switcher != null) { closeSwitcher(); return }
         closeTileMenu()
+        closeFolder()
         if (twice) { closePanel(); endMove(); showSwitcher(); return }
         closePanel()
         endMove()
@@ -302,7 +304,16 @@ class HomeActivity : TvActivity() {
         io.execute {
             val t0 = android.os.SystemClock.uptimeMillis()
             val list = try { readApps() } catch (e: Exception) { DiagSender.send(com.evsiu.home.core.Diag.KIND_NOTE, mapOf("where" to "loadApps", "error" to e.toString())); null }
-            val art = list?.associate { a -> a.pkg to artFor(a.pkg) }
+            // folders: their apps' own art (for the open folder), and a 2 x 2 of the first four as the folder's tile
+            val folders = Folders.parse(prefs.folders)
+            val inst = installed
+            val inner = folders.flatMap { Folders.contents(it, inst) }.associate { a -> a.pkg to artFor(a.pkg) }
+            val art = list?.associate { a ->
+                a.pkg to if (Folders.isFolder(a.pkg)) {
+                    val f = folders.firstOrNull { Folders.PREFIX + it.id == a.pkg }
+                    (FolderArt(f?.let { Folders.contents(it, inst) }.orEmpty().map { k -> inner[k.pkg]?.let { it.first ?: it.second } }) as Drawable?) to null
+                } else artFor(a.pkg)
+            }?.plus(inner)
             val ms = android.os.SystemClock.uptimeMillis() - t0
             main.post {
                 appsLoading = false
@@ -343,10 +354,13 @@ class HomeActivity : TvActivity() {
             if (isEvsiu(pkg) || pkg == packageName || found.containsKey(pkg) || pkg == "com.android.settings" || pkg == "com.android.tv.settings") continue
             found[pkg] = AppEntry(pkg, ri.loadLabel(pm).toString())
         }
-        return Dock.arrange(found.values.toList(), prefs.order, prefs.hidden)
+        installed = found.values.toList()
+        return Dock.arrange(Folders.grid(installed, Folders.parse(prefs.folders)), prefs.order, prefs.hidden)
     }
 
     private var tileArt: Map<String, Pair<Drawable?, Drawable?>> = emptyMap()
+    /** every launchable app on the box, folders or not (readApps, io thread) */
+    @Volatile private var installed: List<AppEntry> = emptyList()
 
     private fun buildTiles(art: Map<String, Pair<Drawable?, Drawable?>>) {
         tileArt = art
@@ -416,6 +430,7 @@ class HomeActivity : TvActivity() {
     }
 
     private fun launch(a: AppEntry) {
+        if (Folders.isFolder(a.pkg)) { openFolder(a); return }
         // a Who's watching pick evsiu Media hasn't had yet goes with this launch (it signs that profile in, then shows Home)
         prefs.recents = Dock.recent(prefs.recents, a.pkg)
         if (isEvsiu(a.pkg)) prefs.pendingWho?.let { pick ->
@@ -615,7 +630,7 @@ class HomeActivity : TvActivity() {
         // the screensaver: any key only wakes the screen (tvOS), it never also acts on what is underneath
         if (saver != null) { if (event.action == KeyEvent.ACTION_UP) stopSaver(); return true }
         // Who's watching takes the remote until a profile is picked (or Back keeps the current one)
-        if ((who != null || switcher != null || tileMenu != null) && event.keyCode != KeyEvent.KEYCODE_BACK) {
+        if (overlayUp() && event.keyCode != KeyEvent.KEYCODE_BACK) {
             if (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_SETTINGS) return true
             return super.dispatchKeyEvent(event)
         }
@@ -653,6 +668,7 @@ class HomeActivity : TvActivity() {
             who != null -> closeWho()
             switcher != null -> closeSwitcher()
             tileMenu != null -> closeTileMenu()
+            folder != null -> closeFolder()
             dockAway -> dockBack()
             p != null -> p.back()
             moving != null -> endMove()
@@ -786,11 +802,51 @@ class HomeActivity : TvActivity() {
 
     private var clicks: Clicks? = null
     private var tileMenu: TileMenu? = null
+    private var menuFrom: View? = null
     private var switcher: AppSwitcher? = null
     private var lastHomeAt = 0L
 
     /** something laid over Home that owns the remote (no slide, trailer or screensaver under it) */
-    private fun overlayUp() = who != null || switcher != null || tileMenu != null
+    private fun overlayUp() = who != null || switcher != null || tileMenu != null || folder != null
+
+    private var folder: FolderView? = null
+
+    private fun openFolder(e: AppEntry) {
+        val f = Folders.parse(prefs.folders).firstOrNull { Folders.PREFIX + it.id == e.pkg } ?: return
+        val inside = Folders.contents(f, installed)
+        if (inside.isEmpty()) return
+        cancelTrailer()
+        val v = FolderView(this, backdrop, u, f.name, inside, tileArt, { a -> closeFolder(); launch(a) }) { t ->
+            // hold OK inside a folder: Remove from folder (back on Home, at the end)
+            val m = TileMenu(this, backdrop, u, listOf("Remove from folder" to {
+                prefs.folders = Folders.encode(Folders.remove(Folders.parse(prefs.folders), t.app.pkg))
+                prefs.order = apps.map { it.pkg } + t.app.pkg
+                closeTileMenu(); closeFolder(); loadApps()
+            }, "App info" to {
+                closeTileMenu()
+                try { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + t.app.pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
+            }))
+            tileMenu = m
+            menuFrom = t
+            val loc = IntArray(2).also { t.getLocationInWindow(it) }
+            val w = pti(TileMenu.WIDTH)
+            val right = loc[0] + t.width + pti(40f)
+            val x = if (right + w < root.width - pti(40f)) right else (loc[0] - w - pti(40f)).coerceAtLeast(pti(40f))
+            root.addView(m, FrameLayout.LayoutParams(w, -2).apply { leftMargin = x; topMargin = loc[1].coerceIn(pti(40f), (root.height - pti(240f)).coerceAtLeast(pti(40f))) })
+            m.show()
+        }
+        folder = v
+        root.addView(v, FrameLayout.LayoutParams(-1, -1))
+        v.show()
+        DiagSender.screen = "home-folder"
+    }
+
+    private fun closeFolder() {
+        val v = folder ?: return
+        folder = null
+        DiagSender.screen = "home"
+        v.hide { root.removeView(v); (tiles.getOrNull(lastFocusIndex) ?: tiles.firstOrNull())?.requestFocus() }
+    }
 
     /** hold OK on a tile (tvOS: hold Select): Move, Hide from Home, App info */
     private fun openTileMenu(t: AppTile) {
@@ -799,18 +855,41 @@ class HomeActivity : TvActivity() {
         val a = t.app
         val choices = ArrayList<Pair<String, () -> Unit>>()
         choices += "Move" to { closeTileMenu(); startMove(t) }
-        if (Dock.canHide(a.pkg)) choices += "Hide from Home" to {
+        val folders = Folders.parse(prefs.folders)
+        if (Folders.isFolder(a.pkg)) {
+            choices += "Remove folder" to {
+                // its apps go back on Home, where the folder was
+                val f = folders.firstOrNull { Folders.PREFIX + it.id == a.pkg }
+                prefs.folders = Folders.encode(Folders.dissolve(folders, Folders.idOf(a.pkg)))
+                prefs.order = apps.flatMap { e -> if (e.pkg == a.pkg) f?.apps.orEmpty() else listOf(e.pkg) }
+                closeTileMenu(); loadApps()
+            }
+        } else {
+            choices += "New folder" to {
+                val (list, f) = Folders.create(folders, a.pkg)
+                prefs.folders = Folders.encode(list)
+                prefs.order = apps.map { e -> if (e.pkg == a.pkg) Folders.PREFIX + f.id else e.pkg }
+                closeTileMenu(); loadApps()
+            }
+            for (f in folders.take(4)) choices += "Move to ${f.name}" to {
+                prefs.folders = Folders.encode(Folders.add(folders, f.id, a.pkg))
+                prefs.order = apps.map { it.pkg }.filter { it != a.pkg }
+                closeTileMenu(); loadApps()
+            }
+        }
+        if (!Folders.isFolder(a.pkg) && Dock.canHide(a.pkg)) choices += "Hide from Home" to {
             prefs.hidden = prefs.hidden + a.pkg
             closeTileMenu()
             apps = apps.filter { it.pkg != a.pkg }
             buildTiles(tileArt)
         }
-        choices += "App info" to {
+        if (!Folders.isFolder(a.pkg)) choices += "App info" to {
             closeTileMenu()
             try { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + a.pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
         }
         val m = TileMenu(this, backdrop, u, choices)
         tileMenu = m
+        menuFrom = t
         // beside the tile: to its right, or to its left near the screen's right edge; never off screen
         val loc = IntArray(2).also { t.getLocationInWindow(it) }
         val w = pti(TileMenu.WIDTH)
@@ -824,7 +903,14 @@ class HomeActivity : TvActivity() {
     private fun closeTileMenu() {
         val m = tileMenu ?: return
         tileMenu = null
-        m.hide { root.removeView(m); if (moving == null) (tiles.getOrNull(lastFocusIndex) ?: tiles.firstOrNull())?.requestFocus() }
+        val from = menuFrom
+        menuFrom = null
+        m.hide {
+            root.removeView(m)
+            if (moving != null) return@hide
+            // back to the tile it was opened on (Home's or an open folder's)
+            if (from != null && from.isAttachedToWindow) from.requestFocus() else (folder?.tiles?.firstOrNull() ?: tiles.getOrNull(lastFocusIndex) ?: tiles.firstOrNull())?.requestFocus()
+        }
     }
 
     private fun showSwitcher() {

@@ -69,6 +69,10 @@ class HomePrefs(context: Context) {
     var hidden: Set<String>
         get() = sp.getString("hidden", null)?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
         set(v) = sp.edit().putString("hidden", v.joinToString(",")).apply()
+    /** folders on the grid (core/home/Folders.kt encoding) */
+    var folders: String?
+        get() = sp.getString("folders", null)
+        set(v) = sp.edit().putString("folders", v).apply()
     /** apps opened from Home, most recent first (the app switcher) */
     var recents: List<String>
         get() = sp.getString("recents", null)?.split(',')?.filter { it.isNotBlank() } ?: emptyList()

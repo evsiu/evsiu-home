@@ -155,3 +155,31 @@ class DockHideTest {
         assertEquals(8, d.recent((1..20).map { "p$it" }, "q").size)
     }
 }
+
+class FoldersTest {
+    private val f = com.evsiu.home.core.home.Folders
+    private fun e(p: String) = com.evsiu.home.core.home.AppEntry(p, p.uppercase())
+
+    @Test
+    fun createAddRemoveRoundTrip() {
+        val (a, first) = f.create(emptyList(), "n")
+        assertEquals("Folder", first.name)
+        val (b, second) = f.create(a, "y")
+        assertEquals("Folder 2", second.name)
+        val c = f.add(b, first.id, "y") // y moves from Folder 2 into Folder, Folder 2 is left empty and goes
+        assertEquals(listOf("n", "y"), c.single().apps)
+        assertEquals(c, f.parse(f.encode(c)))
+        assertEquals(emptyList(), f.remove(f.remove(c, "n"), "y"))
+        assertEquals(emptyList(), f.parse("junk"))
+    }
+
+    @Test
+    fun gridShowsFoldersInPlaceOfTheirApps() {
+        val folders = listOf(com.evsiu.home.core.home.Folder("1", "Music", listOf("q", "gone")), com.evsiu.home.core.home.Folder("2", "Old", listOf("gone")))
+        val g = f.grid(listOf(e("a"), e("q"), e("b")), folders)
+        assertEquals(listOf("a", "b", "folder:1"), g.map { it.pkg })
+        assertEquals("Music", g.last().label)
+        assertEquals(listOf("q"), f.contents(folders[0], listOf(e("a"), e("q"))).map { it.pkg })
+        assertTrue(f.isFolder("folder:1"))
+    }
+}
