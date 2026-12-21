@@ -14,6 +14,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.DisplayMetrics
 import com.evsiu.home.core.home.Glyph
+import com.evsiu.home.core.home.HomeLink
 import com.evsiu.home.core.home.StackBlur
 import com.evsiu.home.core.home.TileLook
 import com.evsiu.home.core.home.TileLooks
@@ -34,6 +35,7 @@ class TileArt(val back: Bitmap, val front: Bitmap?, val frost: Frost?) {
             val w = (wPx * GROW).toInt().coerceAtLeast(2)
             val h = (hPx * GROW).toInt().coerceAtLeast(2)
             val pm = c.packageManager
+            if (HomeLink.MEDIA_PACKAGES.contains(pkg)) return stamp(c, w, h)
             val look = TileLooks.forApp(pkg, label)
             if (look != null) return glyph(c, look, w, h)
             banner(c, pm, pkg)?.let { d ->
@@ -89,6 +91,15 @@ class TileArt(val back: Bitmap, val front: Bitmap?, val frost: Frost?) {
                 d.setTint(0x40000000); d.setBounds(x, y + (h * 0.018f).toInt(), x + s, y + s + (h * 0.018f).toInt()); d.draw(fc)
                 d.setTint(0xFFFFFFFF.toInt()); d.setBounds(x, y, x + s, y + s); d.draw(fc)
             }
+            return done(b, f)
+        }
+
+        /** evsiu Media: Edison's red seal and "media" as their own layer over a deep red ground, so the seal lifts like the glyphs do */
+        private fun stamp(c: Context, w: Int, h: Int): TileArt {
+            val b = blank(w, h)
+            ground(Canvas(b), w, h, 0xFF6A1A12.toInt(), 0xFF1E0706.toInt())
+            val f = blank(w, h)
+            c.getDrawable(R.drawable.tile_evsiu_media)?.let { cover(Canvas(f), it, w, h) }
             return done(b, f)
         }
 
