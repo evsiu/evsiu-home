@@ -16,7 +16,6 @@ import android.util.DisplayMetrics
 import com.evsiu.home.core.home.Glyph
 import com.evsiu.home.core.home.HomeLink
 import com.evsiu.home.core.home.StackBlur
-import com.evsiu.home.core.home.TileLook
 import com.evsiu.home.core.home.TileLooks
 
 /**
@@ -28,7 +27,7 @@ import com.evsiu.home.core.home.TileLooks
 class TileArt(val back: Bitmap, val front: Bitmap?, val frost: Frost?) {
     companion object {
         /** the focused tile's growth: pictures are drawn this much larger than the tile */
-        const val GROW = 1.18f
+        const val GROW = 1.12f
 
         /** [wPx] x [hPx]: the tile's size on screen */
         fun make(c: Context, pkg: String, label: String, wPx: Int, hPx: Int): TileArt {
@@ -36,8 +35,7 @@ class TileArt(val back: Bitmap, val front: Bitmap?, val frost: Frost?) {
             val h = (hPx * GROW).toInt().coerceAtLeast(2)
             val pm = c.packageManager
             if (HomeLink.MEDIA_PACKAGES.contains(pkg)) return stamp(c, w, h)
-            val look = TileLooks.forApp(pkg, label)
-            if (look != null) return glyph(c, look, w, h)
+            TileLooks.forApp(pkg, label)?.let { return glyph(c, it, w, h) }
             banner(c, pm, pkg)?.let { d ->
                 val b = blank(w, h)
                 cover(Canvas(b), d, w, h)
@@ -80,18 +78,11 @@ class TileArt(val back: Bitmap, val front: Bitmap?, val frost: Frost?) {
             c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
         }
 
-        private fun glyph(c: Context, look: TileLook, w: Int, h: Int): TileArt {
-            val b = blank(w, h)
-            ground(Canvas(b), w, h, look.top, look.bottom)
-            val f = blank(w, h)
-            val s = (h * 0.52f).toInt()
-            val x = (w - s) / 2; val y = (h - s) / 2
-            c.getDrawable(res(look.glyph))?.mutate()?.let { d ->
-                val fc = Canvas(f)
-                d.setTint(0x40000000); d.setBounds(x, y + (h * 0.018f).toInt(), x + s, y + s + (h * 0.018f).toInt()); d.draw(fc)
-                d.setTint(0xFFFFFFFF.toInt()); d.setBounds(x, y, x + s, y + s); d.draw(fc)
-            }
-            return done(b, f)
+        /** one of our own tiles (scripts/tile-art): the ground with the rear glass, and the piece in front of it */
+        private fun glyph(c: Context, g: Glyph, w: Int, h: Int): TileArt {
+            val (back, front) = pictures(g)
+            fun layer(res: Int) = blank(w, h).also { b -> c.getDrawable(res)?.let { cover(Canvas(b), it, w, h) } }
+            return done(layer(back), layer(front))
         }
 
         /** evsiu Media: Edison's red seal and "media" as their own layer over a deep red ground, so the seal lifts like the glyphs do */
@@ -103,15 +94,29 @@ class TileArt(val back: Bitmap, val front: Bitmap?, val frost: Frost?) {
             return done(b, f)
         }
 
-        fun res(g: Glyph): Int = when (g) {
-            Glyph.SETTINGS -> R.drawable.g_settings; Glyph.FILES -> R.drawable.g_files; Glyph.MUSIC -> R.drawable.g_music
-            Glyph.VIDEO -> R.drawable.g_video; Glyph.PHOTOS -> R.drawable.g_photos; Glyph.BROWSER -> R.drawable.g_browser
-            Glyph.STORE -> R.drawable.g_store; Glyph.UPDATE -> R.drawable.g_update; Glyph.HOME -> R.drawable.g_home
-            Glyph.CAST -> R.drawable.g_cast; Glyph.REMOTE -> R.drawable.g_remote; Glyph.DISC -> R.drawable.g_disc
-            Glyph.NETWORK -> R.drawable.g_network; Glyph.CLOCK -> R.drawable.g_clock; Glyph.CALENDAR -> R.drawable.g_calendar
-            Glyph.CALCULATOR -> R.drawable.g_calculator; Glyph.DOWNLOAD -> R.drawable.g_download; Glyph.GAME -> R.drawable.g_game
-            Glyph.CAMERA -> R.drawable.g_camera; Glyph.WEATHER -> R.drawable.g_weather; Glyph.SEARCH -> R.drawable.g_search
-            Glyph.TV -> R.drawable.g_tv
+        private fun pictures(g: Glyph): Pair<Int, Int> = when (g) {
+            Glyph.SETTINGS -> R.drawable.t_settings_b to R.drawable.t_settings_f
+            Glyph.FILES -> R.drawable.t_files_b to R.drawable.t_files_f
+            Glyph.MUSIC -> R.drawable.t_music_b to R.drawable.t_music_f
+            Glyph.VIDEO -> R.drawable.t_video_b to R.drawable.t_video_f
+            Glyph.PHOTOS -> R.drawable.t_photos_b to R.drawable.t_photos_f
+            Glyph.BROWSER -> R.drawable.t_browser_b to R.drawable.t_browser_f
+            Glyph.STORE -> R.drawable.t_store_b to R.drawable.t_store_f
+            Glyph.UPDATE -> R.drawable.t_update_b to R.drawable.t_update_f
+            Glyph.HOME -> R.drawable.t_home_b to R.drawable.t_home_f
+            Glyph.CAST -> R.drawable.t_cast_b to R.drawable.t_cast_f
+            Glyph.REMOTE -> R.drawable.t_remote_b to R.drawable.t_remote_f
+            Glyph.DISC -> R.drawable.t_disc_b to R.drawable.t_disc_f
+            Glyph.NETWORK -> R.drawable.t_network_b to R.drawable.t_network_f
+            Glyph.CLOCK -> R.drawable.t_clock_b to R.drawable.t_clock_f
+            Glyph.CALENDAR -> R.drawable.t_calendar_b to R.drawable.t_calendar_f
+            Glyph.CALCULATOR -> R.drawable.t_calculator_b to R.drawable.t_calculator_f
+            Glyph.DOWNLOAD -> R.drawable.t_download_b to R.drawable.t_download_f
+            Glyph.GAME -> R.drawable.t_game_b to R.drawable.t_game_f
+            Glyph.CAMERA -> R.drawable.t_camera_b to R.drawable.t_camera_f
+            Glyph.WEATHER -> R.drawable.t_weather_b to R.drawable.t_weather_f
+            Glyph.SEARCH -> R.drawable.t_search_b to R.drawable.t_search_f
+            Glyph.TV -> R.drawable.t_tv_b to R.drawable.t_tv_f
         }
 
         /** the app's own TV banner, at the sharpest density it ships (the box's own density picks a small one) */
@@ -145,7 +150,7 @@ class TileArt(val back: Bitmap, val front: Bitmap?, val frost: Frost?) {
             val d = info?.icon?.takeIf { it != 0 }?.let { sharp(pm, pkg, it) } ?: try { pm.getApplicationIcon(pkg) } catch (_: Exception) { null }
             val b = blank(w, h)
             val bc = Canvas(b)
-            if (d == null) return glyph(c, TileLooks.of(Glyph.TV), w, h)
+            if (d == null) return glyph(c, Glyph.TV, w, h)
             if (Build.VERSION.SDK_INT >= 26 && d is AdaptiveIconDrawable && d.foreground != null) {
                 // a layered icon: its own ground fills the whole wide tile, its own picture stands in the middle
                 val side = (h * 1.3f).toInt()
@@ -204,7 +209,10 @@ class Frost(val glass: Bitmap, val luma: Double, val picture: Bitmap?) {
             if (picture) for (i in px.indices) {
                 val c = px[i]; val r = (c shr 16) and 255; val g = (c shr 8) and 255; val b = c and 255
                 val grey = (r * 54 + g * 183 + b * 19) shr 8
-                fun k(v: Int) = ((v * 3 + grey) / 4 * 0.42f).toInt()
+                // white and grey art (a white banner) goes darker still: lit grey behind the row looks like fog, a colour does not
+                val sat = (maxOf(r, g, b) - minOf(r, g, b)) / 255f
+                val dark = 0.16f + 0.26f * sat
+                fun k(v: Int) = ((v * 3 + grey) / 4 * dark).toInt()
                 px[i] = (0xFF shl 24) or (k(r) shl 16) or (k(g) shl 8) or k(b)
             }
             val out = StackBlur.blur(px, W, H, 6)

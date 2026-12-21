@@ -134,7 +134,7 @@ class ControlPanel(
             words.addView(label)
             words.addView(state, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.px(6f) })
             box.addView(words, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = ui.px(16f) })
-            ui.focusable(box, 30f, Ui.PLATE, 1.05f) { ink, soft ->
+            ui.focusable(box, 30f, Ui.PLATE, 1.03f) { ink, soft ->
                 label.setTextColor(ink); state.setTextColor(soft)
                 icon.imageTintList = ColorStateList.valueOf(ink)
                 icon.background = ui.plate(if (ink == Ui.BLACK) 0x1F000000 else 0x2EFFFFFF, 32f)

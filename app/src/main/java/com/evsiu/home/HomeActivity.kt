@@ -477,7 +477,7 @@ class HomeActivity : TvActivity() {
 
     private fun tileFocus(t: AppTile, has: Boolean) {
         val i = tiles.indexOf(t)
-        if (!has) { t.focusChanged(false, 0); return }
+        if (!has) { if (t !== menuFrom) t.focusChanged(false, 0); return } // the tile under its open menu stays lifted
         val dir = when {
             i == lastFocusIndex + 1 -> -1
             i == lastFocusIndex - 1 -> 1
@@ -500,7 +500,8 @@ class HomeActivity : TvActivity() {
         label.text = t.app.label
         label.measure(0, 0)
         label.translationX = cellX(i) + (pti(ICON_W) - label.measuredWidth) / 2f
-        label.translationY = cellY(i) + pt(ICON_H) * 1.09f + pt(18f)
+        // clear of the grown tile, and in the first row of the glass shelf it stands on
+        label.translationY = cellY(i) + pt(ICON_H + if (i < Dock.SIZE) 46f else 30f)
         label.animate().alpha(1f).setDuration(180).start()
     }
 
@@ -510,7 +511,7 @@ class HomeActivity : TvActivity() {
         // three rows fit: near the end the last ones stay where they are instead of leaving the screen empty
         val rows = (tiles.size + Dock.SIZE - 1) / Dock.SIZE
         val head = if (r == 0) 0 else r.coerceAtMost((rows - 3).coerceAtLeast(1))
-        val shift = -pt(head * (ICON_H + ROW_GAP)) - (if (r > 0) pt(ROW_TOP - 200f) else 0f)
+        val shift = -pt(head * (ICON_H + ROW_GAP)) - (if (r > 0) pt(ROW_TOP - GRID_TOP) else 0f)
         grid.animate().translationY(shift).setDuration(380).setInterpolator(spring).start()
         shelfBox.animate().alpha(if (r == 0) 1f else 0f).setDuration(260).start()
         dim.animate().alpha(if (r == 0) 0f else 0.55f).setDuration(380).start()
@@ -903,7 +904,7 @@ class HomeActivity : TvActivity() {
 
     private var clicks: Clicks? = null
     private var tileMenu: TileMenu? = null
-    private var menuFrom: View? = null
+    private var menuFrom: AppTile? = null
     private var switcher: AppSwitcher? = null
     private var lastHomeAt = 0L
 
@@ -929,11 +930,8 @@ class HomeActivity : TvActivity() {
             }))
             tileMenu = m
             menuFrom = t
-            val loc = IntArray(2).also { t.getLocationInWindow(it) }
-            val w = pti(TileMenu.WIDTH)
-            val right = loc[0] + t.width + pti(40f)
-            val x = if (right + w < root.width - pti(40f)) right else (loc[0] - w - pti(40f)).coerceAtLeast(pti(40f))
-            root.addView(m, FrameLayout.LayoutParams(w, -2).apply { leftMargin = x; topMargin = menuTop(m, w, loc[1]) })
+            placeMenu(m, t)
+            quiet(t)
             locks()
             m.show()
         }
@@ -994,21 +992,30 @@ class HomeActivity : TvActivity() {
         val m = TileMenu(this, backdrop, u, choices)
         tileMenu = m
         menuFrom = t
-        // beside the tile: to its right, or to its left near the screen's right edge; never off screen
-        val loc = IntArray(2).also { t.getLocationInWindow(it) }
-        val w = pti(TileMenu.WIDTH)
-        val right = loc[0] + t.width + pti(40f)
-        val x = if (right + w < root.width - pti(40f)) right else (loc[0] - w - pti(40f)).coerceAtLeast(pti(40f))
-        val y = menuTop(m, w, loc[1])
-        root.addView(m, FrameLayout.LayoutParams(w, -2).apply { leftMargin = x; topMargin = y })
+        placeMenu(m, t)
+        quiet(t)
         locks()
         m.show()
     }
 
-    /** level with its tile, moved up as far as it takes for the whole menu to be on screen */
-    private fun menuTop(m: TileMenu, w: Int, tileTop: Int): Int {
+    /** centred over its tile, or under it when there is no room above, so the menu never covers the app it is about */
+    private fun placeMenu(m: TileMenu, t: AppTile) {
+        val loc = IntArray(2).also { t.getLocationInWindow(it) } // of the lifted tile
+        val tw = (t.width * t.scaleX).toInt(); val th = (t.height * t.scaleY).toInt()
+        val w = pti(TileMenu.WIDTH); val edge = pti(40f); val gap = pti(28f)
         m.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        return (tileTop - pti(20f)).coerceIn(pti(40f), (root.height - m.measuredHeight - pti(40f)).coerceAtLeast(pti(40f)))
+        val x = (loc[0] + (tw - w) / 2).coerceIn(edge, (root.width - w - edge).coerceAtLeast(edge))
+        val above = loc[1] - gap - m.measuredHeight
+        val y = if (above >= edge) above else (loc[1] + th + gap).coerceAtMost((root.height - m.measuredHeight - edge).coerceAtLeast(edge))
+        root.addView(m, FrameLayout.LayoutParams(w, -2).apply { leftMargin = x; topMargin = y })
+    }
+
+    /** while a menu is open everything but its tile steps back; null brings it all forward again */
+    private fun quiet(t: AppTile?) {
+        for (o in folder?.tiles ?: tiles) o.quiet(t != null && o !== t)
+        folder?.held = t
+        label.animate().alpha(if (t == null) 1f else 0f).setDuration(200).start()
+        if (folder == null) shelfBox.animate().alpha(if (row > 0) 0f else if (t == null) 1f else 0.15f).setDuration(200).start()
     }
 
     private fun closeTileMenu() {
@@ -1017,8 +1024,9 @@ class HomeActivity : TvActivity() {
         val from = menuFrom
         menuFrom = null
         locks()
+        quiet(null)
         // back to the tile it was opened on (Home's or an open folder's)
-        if (from == null || !from.isAttachedToWindow || !from.requestFocus()) focusTop()
+        if (from == null || !from.isAttachedToWindow || !from.requestFocus()) { from?.focusChanged(false, 0); focusTop() }
         m.hide { root.removeView(m) }
     }
 
@@ -1175,7 +1183,9 @@ class HomeActivity : TvActivity() {
         const val ICON_H = 192f
         const val GAP = 40f
         const val ROW_GAP = 90f // the name under a focused tile needs room
-        const val ROW_TOP = 790f
+        const val ROW_TOP = 752f // the next row shows its top edge below
+        /** where the first full row stands once the grid is scrolled: the row above it is then just off the screen */
+        const val GRID_TOP = 84f
         /** artwork is decoded at the screen's width (full quality on a 4K UI), never wider than 4K */
         const val MAX_ART_W = 3840
 

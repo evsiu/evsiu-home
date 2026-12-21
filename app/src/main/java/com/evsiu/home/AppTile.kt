@@ -21,7 +21,7 @@ import com.evsiu.home.core.home.AppEntry
 
 /**
  * One app on the home screen: its finished picture (TileArt.kt) on a 5:3 rounded tile. Focus works the tvOS way: no border; the
- * tile grows (1.18x), lifts with a deep soft shadow, tilts a little toward the way the remote moved and settles, its glass edge
+ * tile grows (1.12x, which stays inside the glass shelf), lifts with a deep soft shadow, tilts a little toward the way the remote moved and settles, its glass edge
  * catches light, and the glyph or icon layer lifts off its ground a little further than the tile itself.
  */
 @SuppressLint("ViewConstructor")
@@ -80,7 +80,7 @@ class AppTile(context: Context, val app: AppEntry, art: TileArt?, private val ra
             rotationY = (dir * 6).toFloat()
             front.translationX = -dir * width * 0.03f
             front.animate().scaleX(1.07f).scaleY(1.07f).translationX(0f).setDuration(360).setInterpolator(spring).start()
-            animate().scaleX(1.18f).scaleY(1.18f).translationZ(22f * d).rotationY(0f).setDuration(320).setInterpolator(spring)
+            animate().scaleX(TileArt.GROW).scaleY(TileArt.GROW).translationZ(22f * d).rotationY(0f).setDuration(320).setInterpolator(spring)
                 .setUpdateListener { lit = from + (1f - from) * it.animatedFraction; invalidate() }.start()
         } else {
             front.animate().scaleX(1f).scaleY(1f).translationX(0f).setDuration(220).setInterpolator(spring).start()
@@ -88,6 +88,9 @@ class AppTile(context: Context, val app: AppEntry, art: TileArt?, private val ra
                 .setUpdateListener { lit = from * (1f - it.animatedFraction); invalidate() }.start()
         }
     }
+
+    /** steps back while another tile's menu is open (its own animator: animate() still carries the focus light's listener) */
+    fun quiet(on: Boolean) { ObjectAnimator.ofFloat(this, ALPHA, alpha, if (on) 0.3f else 1f).setDuration(200).start() }
 
     /** Move mode: the tile already has its new place in the layout; it slides there from [dx], [dy] away */
     fun slideFrom(dx: Float, dy: Float) {

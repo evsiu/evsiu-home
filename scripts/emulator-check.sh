@@ -55,9 +55,12 @@ is "YouTube" BACK
 is "New folder" --longpress $OK $DOWN
 is "Folder" $OK; sleep 2; shot 11-folder-made
 is "YouTube" $OK; sleep 1; shot 12-folder-open
+is "Remove from folder" --longpress $OK; sleep 1; shot 12b-folder-menu
+is "YouTube" BACK
 is "Folder" BACK
 is "Settings" $RIGHT $RIGHT
 is "Ask who's watching" $OK
+key $DOWN $DOWN $DOWN $DOWN $DOWN $DOWN $DOWN; sleep 1; shot 12c-settings-further-down
 is "Settings" BACK
 is "Who's watching" MENU
 is "Ana" $OK; sleep 1; shot 13-whos-watching

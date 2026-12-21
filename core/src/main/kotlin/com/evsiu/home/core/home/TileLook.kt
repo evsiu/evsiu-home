@@ -2,12 +2,10 @@ package com.evsiu.home.core.home
 
 /**
  * How a tile looks when the app brings no TV banner of its own (or is one of the box's system apps, whose icons are years old):
- * a wide gradient with one large white glyph, the same for every system app, so the grid reads as one set. Third-party apps keep
+ * a layered picture of our own (scripts/tile-art), all drawn the same way, so the grid reads as one set. Third-party apps keep
  * their own TV banner; an app with only an icon gets that icon large on a ground of its own colour (TileArt.kt).
  */
 enum class Glyph { SETTINGS, FILES, MUSIC, VIDEO, PHOTOS, BROWSER, STORE, UPDATE, HOME, CAST, REMOTE, DISC, NETWORK, CLOCK, CALENDAR, CALCULATOR, DOWNLOAD, GAME, CAMERA, WEATHER, SEARCH, TV }
-
-data class TileLook(val glyph: Glyph, val top: Int, val bottom: Int)
 
 object TileLooks {
     private val SYSTEM = listOf("com.zidoo.", "com.android.", "com.droidlogic.", "com.amlogic.", "android.", "com.google.android.documentsui", "com.google.android.tv.settings")
@@ -42,26 +40,12 @@ object TileLooks {
         Glyph.TV to listOf("tv", "live", "hdmi"),
     )
 
-    private val COLORS: Map<Glyph, Pair<Long, Long>> = mapOf(
-        Glyph.SETTINGS to (0xFF8E929C to 0xFF4A4D56), Glyph.UPDATE to (0xFF4FC3B0 to 0xFF14786C), Glyph.CAST to (0xFF6AA8FF to 0xFF2258C9),
-        Glyph.REMOTE to (0xFF7C8496 to 0xFF363C4A), Glyph.DOWNLOAD to (0xFF53C7E8 to 0xFF15739A), Glyph.DISC to (0xFF5B6CF0 to 0xFF2A2F9A),
-        Glyph.MUSIC to (0xFFFF6F91 to 0xFFC2224F), Glyph.PHOTOS to (0xFFFFB057 to 0xFFDB5A2B), Glyph.CAMERA to (0xFF8A8F9B to 0xFF41454F),
-        Glyph.VIDEO to (0xFF9A7BFF to 0xFF4B2BB8), Glyph.FILES to (0xFF58B4FF to 0xFF1467C7), Glyph.BROWSER to (0xFF56D0F5 to 0xFF1B6FD0),
-        Glyph.STORE to (0xFF5FD48A to 0xFF16834A), Glyph.NETWORK to (0xFF4FC6D6 to 0xFF14727F), Glyph.CALENDAR to (0xFFFF8A73 to 0xFFC43A2C),
-        Glyph.CALCULATOR to (0xFFFFB057 to 0xFFB8661A), Glyph.CLOCK to (0xFF6C7080 to 0xFF2A2D38), Glyph.WEATHER to (0xFF6FC4FF to 0xFF2A6FD6),
-        Glyph.GAME to (0xFFB57BFF to 0xFF5E2BB0), Glyph.SEARCH to (0xFF8E929C to 0xFF4A4D56), Glyph.HOME to (0xFF6D8BFF to 0xFF2D46B8),
-        Glyph.TV to (0xFFFF7E6B to 0xFFB92D3A),
-    )
-
-    fun of(g: Glyph): TileLook = COLORS.getValue(g).let { TileLook(g, it.first.toInt(), it.second.toInt()) }
-
     /** our own tile for a system app, matched on its name first, then its package; null = no fitting glyph, use the app's icon */
-    fun forApp(pkg: String, label: String): TileLook? {
+    fun forApp(pkg: String, label: String): Glyph? {
         if (!isSystem(pkg)) return null
         val l = " " + label.lowercase() + " "
         val p = pkg.substringAfter('.').substringAfter('.').lowercase()
-        val g = RULES.firstOrNull { (_, w) -> w.any { word(l, it) } }?.first ?: RULES.firstOrNull { (_, w) -> w.any { it.length > 3 && p.contains(it) } }?.first ?: return null
-        return of(g)
+        return (RULES.firstOrNull { (_, w) -> w.any { word(l, it) } } ?: RULES.firstOrNull { (_, w) -> w.any { it.length > 3 && p.contains(it) } })?.first
     }
 
     /** short words only count whole ("tv", "ota"), longer ones also inside another ("filemanager") */

@@ -42,7 +42,7 @@ class SettingsPage(
     private val art = ui.icon(R.drawable.g_settings)
     private val about = ui.text(27f, Ui.SOFT).apply { gravity = Gravity.CENTER_HORIZONTAL; setLineSpacing(8f * u, 1f) }
     private val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
-    private val scroll = ScrollView(a).apply { isVerticalScrollBarEnabled = false; clipToPadding = false; isFocusable = false }
+    private val scroll = ScrollView(a).apply { isVerticalScrollBarEnabled = false; clipToPadding = false; isFocusable = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength((110f * u).toInt()) }
 
     /** the open pages, main first, each with the row to come back to */
     private class Page(val draw: () -> Unit, var at: Int = 0)

@@ -53,12 +53,12 @@ class GridMoveTest {
 class TileLookTest {
     @Test
     fun systemAppsGetOurTiles() {
-        assertEquals(Glyph.SETTINGS, TileLooks.forApp("com.android.tv.settings", "Settings")?.glyph)
-        assertEquals(Glyph.MUSIC, TileLooks.forApp("com.zidoo.music", "HiRes Music")?.glyph)
-        assertEquals(Glyph.FILES, TileLooks.forApp("com.zidoo.fileexplorer", "File Manager")?.glyph)
-        assertEquals(Glyph.VIDEO, TileLooks.forApp("com.zidoo.poster", "Home Theater 4.0")?.glyph)
-        assertEquals(Glyph.PHOTOS, TileLooks.forApp("com.android.gallery3d", "Gallery")?.glyph)
-        assertEquals(Glyph.HOME, TileLooks.forApp("com.zidoo.launcher", "ZIDOO")?.glyph)
+        assertEquals(Glyph.SETTINGS, TileLooks.forApp("com.android.tv.settings", "Settings"))
+        assertEquals(Glyph.MUSIC, TileLooks.forApp("com.zidoo.music", "HiRes Music"))
+        assertEquals(Glyph.FILES, TileLooks.forApp("com.zidoo.fileexplorer", "File Manager"))
+        assertEquals(Glyph.VIDEO, TileLooks.forApp("com.zidoo.poster", "Home Theater 4.0"))
+        assertEquals(Glyph.PHOTOS, TileLooks.forApp("com.android.gallery3d", "Gallery"))
+        assertEquals(Glyph.HOME, TileLooks.forApp("com.zidoo.launcher", "ZIDOO"))
     }
 
     @Test
