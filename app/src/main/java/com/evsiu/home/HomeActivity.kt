@@ -295,7 +295,7 @@ class HomeActivity : TvActivity() {
         root.addView(dim, FrameLayout.LayoutParams(-1, -1))
 
         // the Top Shelf text: caption, logo (or title), facts, badges, buttons, page dots
-        shelfBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        shelfBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
         caption = text(25f, 0xB3FFFFFF.toInt())
         logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true; maxHeight = pti(170f); maxWidth = pti(640f) }
         title = text(76f, 0xFFFFFFFF.toInt(), display()).apply { maxLines = 2; maxWidth = pti(900f) }
@@ -303,7 +303,7 @@ class HomeActivity : TvActivity() {
         badges = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         primary = pill("Resume")
         secondary = pill("More info")
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false }
         buttons.addView(primary, LinearLayout.LayoutParams(-2, pti(66f)))
         buttons.addView(secondary, LinearLayout.LayoutParams(-2, pti(66f)).apply { leftMargin = pti(24f) })
         dots = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -434,7 +434,9 @@ class HomeActivity : TvActivity() {
         tileArt = art
         val had = (currentFocus as? AppTile)?.app?.pkg ?: tiles.getOrNull(lastFocusIndex)?.app?.pkg
         val onHome = top() == null && !fullShelf
-        // nothing else on Home may catch focus while its tiles are replaced
+        val at = lastFocusIndex
+        // nothing on Home may catch focus while its tiles are replaced (it hopped from tile to tile as they went, and ended on the last)
+        grid.descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
         shelfBox.descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
         tiles.forEach { grid.removeView(it) }
         tiles.clear()
@@ -449,7 +451,7 @@ class HomeActivity : TvActivity() {
         grid.layoutParams = grid.layoutParams.apply { height = pti(((apps.size + Dock.SIZE - 1) / Dock.SIZE).coerceAtLeast(1) * (ICON_H + ROW_GAP)) }
         label.bringToFront()
         // its tile went (into a folder, hidden): the one that took its place
-        lastFocusIndex = tiles.indexOfFirst { it.app.pkg == had }.takeIf { it >= 0 } ?: lastFocusIndex.coerceIn(0, (tiles.size - 1).coerceAtLeast(0))
+        lastFocusIndex = tiles.indexOfFirst { it.app.pkg == had }.takeIf { it >= 0 } ?: at.coerceIn(0, (tiles.size - 1).coerceAtLeast(0))
         locks()
         if (onHome) tiles.getOrNull(lastFocusIndex)?.requestFocus()
     }
@@ -505,7 +507,10 @@ class HomeActivity : TvActivity() {
     private fun scrollTo(r: Int) {
         row = r
         if (r > 0) cancelTrailer()
-        val shift = -pt(r * (ICON_H + ROW_GAP)) - (if (r > 0) pt(ROW_TOP - 200f) else 0f)
+        // three rows fit: near the end the last ones stay where they are instead of leaving the screen empty
+        val rows = (tiles.size + Dock.SIZE - 1) / Dock.SIZE
+        val head = if (r == 0) 0 else r.coerceAtMost((rows - 3).coerceAtLeast(1))
+        val shift = -pt(head * (ICON_H + ROW_GAP)) - (if (r > 0) pt(ROW_TOP - 200f) else 0f)
         grid.animate().translationY(shift).setDuration(380).setInterpolator(spring).start()
         shelfBox.animate().alpha(if (r == 0) 1f else 0f).setDuration(260).start()
         dim.animate().alpha(if (r == 0) 0f else 0.55f).setDuration(380).start()

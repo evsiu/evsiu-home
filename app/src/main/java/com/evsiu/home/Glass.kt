@@ -97,6 +97,12 @@ class GlassView(context: Context, private val backdrop: Backdrop, var radius: Fl
         setWillNotDraw(false)
     }
 
+    /** glass takes its card's size, it never sets it (a plain View asks for all the room there is, which stretched menus to the screen's edge) */
+    override fun onMeasure(w: Int, h: Int) {
+        fun size(s: Int) = if (MeasureSpec.getMode(s) == MeasureSpec.EXACTLY) MeasureSpec.getSize(s) else 0
+        setMeasuredDimension(size(w), size(h))
+    }
+
     override fun onAttachedToWindow() { super.onAttachedToWindow(); backdrop.attach(this) }
     override fun onDetachedFromWindow() { backdrop.detach(this); super.onDetachedFromWindow() }
 

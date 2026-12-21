@@ -67,6 +67,17 @@ is "Settings" BACK
 adb shell dumpsys gfxinfo com.evsiu.home reset > /dev/null
 adb shell "for i in 1 2 3 4 5 6; do input keyevent DPAD_LEFT DPAD_LEFT DPAD_LEFT DPAD_DOWN DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_UP; done"
 is "Settings"
+# the app's own work per frame (what the drawing chip does here is software, many times slower than any TV box)
+adb shell dumpsys gfxinfo com.evsiu.home framestats | python3 -c '
+import sys
+t = []
+for line in sys.stdin:
+    f = line.strip().split(",")
+    if len(f) > 14 and f[0].isdigit() and f[0] == "0":
+        t.append((int(f[11]) - int(f[5])) / 1e6)   # HandleInputStart .. SyncQueued: input, animation, layout, draw on the main thread
+t.sort()
+if t: print(f"main thread per frame: {len(t)} frames, half under {t[len(t)//2]:.1f} ms, 95% under {t[int(len(t)*.95)]:.1f} ms, worst {t[-1]:.1f} ms")
+else: print("main thread per frame: no numbers")' | tee -a "$out/summary.txt"
 adb shell dumpsys gfxinfo com.evsiu.home | grep -E "Total frames|Janky|percentile" | head -7 | tee -a "$out/summary.txt"
 # Home pressed while on Home (the emulator keeps its own launcher as the default one, so the press is sent directly)
 adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n com.evsiu.home/.HomeActivity > /dev/null

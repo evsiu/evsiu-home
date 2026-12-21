@@ -162,7 +162,7 @@ class ControlPanel(
             c.state.text = if (prefs.clicks) "On" else "Off"
         }
         all += Control(R.drawable.g_network, "Network", "Wi-Fi and wired") { start(a, Intent(Settings.ACTION_WIFI_SETTINGS), Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
-        all += Control(R.drawable.g_bluetooth, "Bluetooth", "Remotes, headphones") { start(a, Intent(Settings.ACTION_BLUETOOTH_SETTINGS), Intent(Settings.ACTION_SETTINGS)) }
+        all += Control(R.drawable.g_bluetooth, "Bluetooth", "Remotes, audio") { start(a, Intent(Settings.ACTION_BLUETOOTH_SETTINGS), Intent(Settings.ACTION_SETTINGS)) }
         all += Control(R.drawable.g_saver, "Screen saver", "Start now") { close(); saverNow() }
         all += Control(R.drawable.g_settings, "Settings", if (HomeUpdate.state is HomeUpdate.State.Available) "Update ready" else "All settings") { settings() }
         for (pair in all.chunked(2)) {
@@ -174,7 +174,7 @@ class ControlPanel(
     }
 
     companion object {
-        const val WIDTH = 660f
+        const val WIDTH = 730f
 
         /** opens the first of [tries] this box has; false when it has none of them */
         fun start(a: Activity, vararg tries: Intent): Boolean = tries.any { i ->
