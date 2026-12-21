@@ -46,3 +46,28 @@ class TrailerTest {
         near(1080f / 2f, c[3] + c[1] / 2f)
     }
 }
+
+class AerialsTest {
+    private val server = "http://nas:8473"
+    private val json = """{"hero":[{"id":"m1","kind":"movie","title":"Dune","backdrop":{"kind":"url","url":"/api/img?src=tmdb:w1280:%2Fa.jpg"}}],
+      "rows":[{"id":"top","items":[{"title":{"id":"m1","kind":"movie","title":"Dune","backdrop":{"kind":"url","url":"/api/img?src=x"}}},
+        {"title":{"id":"s2","kind":"show","title":"Severance","backdrop":{"kind":"url","url":"/api/img?src=y"}}},
+        {"title":{"id":"live1","kind":"live","title":"CNN","backdrop":{"kind":"url","url":"/api/img?src=z"}}},
+        {"title":{"id":"m3","kind":"movie","title":"Odd","backdrop":{"kind":"url","url":"https://elsewhere/x.jpg"}}},
+        {"title":{"id":"m4","kind":"movie","title":"Drawn","backdrop":{"kind":"proc","seed":"x"}}}]}]}"""
+
+    @Test
+    fun onlyFilmsAndShowsWithOurOwnPicturesOnce() {
+        val a = com.evsiu.home.core.home.Aerials.parse(json, server, 1L)
+        assertEquals(setOf("m1", "s2"), a.map { it.id }.toSet())
+        assertTrue(a.all { it.backdrop.startsWith("$server/api/img") })
+    }
+
+    @Test
+    fun sameOrderAllDayDifferentNextDay() {
+        val big = """{"hero":[""" + (1..30).joinToString(",") { """{"id":"m$it","kind":"movie","title":"T$it","backdrop":{"kind":"url","url":"/api/img?src=$it"}}""" } + "]}"
+        val a = com.evsiu.home.core.home.Aerials.parse(big, server, 20261221L).map { it.id }
+        assertEquals(a, com.evsiu.home.core.home.Aerials.parse(big, server, 20261221L).map { it.id })
+        assertTrue(a != com.evsiu.home.core.home.Aerials.parse(big, server, 20261222L).map { it.id })
+    }
+}

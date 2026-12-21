@@ -28,9 +28,9 @@ import java.util.concurrent.ExecutorService
  *  - Device info: what the box, TV and soundbar really support (measured by evsiu Media, the same report its server logs).
  *  - Developer: the settings screens this firmware hides from its menus but still has (only ones that open here are listed).
  *    No app can switch network debugging on by itself; Android keeps that for the system.
- *  - Screen saver, Settings, Choose home app.
+ *  - Screen saver (idle time, start now, the box's own screen saver settings), Settings, Choose home app.
  */
-class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: Float, private val media: MediaLink, private val io: ExecutorService, private val close: () -> Unit) {
+class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: Float, private val media: MediaLink, private val io: ExecutorService, private val close: () -> Unit, private val saverNow: () -> Unit = {}) {
     val view = FrameLayout(a)
     private val glass = GlassView(a, backdrop, 40f * u, strong = true)
     private val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
@@ -123,7 +123,9 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
         row("Developer", "Hidden settings this box still has") { developer() }
         dvRow()
         updateRow()
-        row("Screen saver") { start(Intent(Settings.ACTION_DREAM_SETTINGS)) ?: dream() }
+        saverRow()
+        row("Start screen saver now") { close(); saverNow() }
+        row("Box screen saver settings", "Pick evsiu there to use it in every app") { start(Intent(Settings.ACTION_DREAM_SETTINGS)) ?: dream() }
         row("Settings") { start(Intent(Settings.ACTION_SETTINGS)) }
         row("Choose home app", "Switch back to the Zidoo home screen") { start(Intent(Settings.ACTION_HOME_SETTINGS)) }
         first.requestFocus()
@@ -228,6 +230,18 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
     private fun start(i: Intent): Unit? = try {
         a.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); Unit
     } catch (_: Exception) { null }
+
+    /** how long without a key before the screensaver starts; OK steps through tvOS's choices */
+    private fun saverRow() {
+        val prefs = HomePrefs(a)
+        lateinit var r: TextView
+        r = row("Screen saver", com.evsiu.home.core.home.Aerials.label(prefs.saverMin)) {
+            val c = com.evsiu.home.core.home.Aerials.CHOICES
+            val next = c[(c.indexOf(prefs.saverMin) + 1).mod(c.size)]
+            prefs.saverMin = next
+            r.text = "Screen saver\n" + com.evsiu.home.core.home.Aerials.label(next)
+        }
+    }
 
     /** the system screen saver right now, where the box has one */
     private fun dream() {

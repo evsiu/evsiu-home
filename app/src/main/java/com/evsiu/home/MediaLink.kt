@@ -49,4 +49,8 @@ class HomePrefs(context: Context) {
     var order: List<String>
         get() = sp.getString("order", null)?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
         set(v) = sp.edit().putString("order", v.joinToString(",")).apply()
+    /** minutes without a key before evsiu Home shows the screensaver itself (core/home/Aerials.kt CHOICES; 0 = never) */
+    var saverMin: Int
+        get() = sp.getInt("saverMin", com.evsiu.home.core.home.Aerials.DEFAULT_MIN)
+        set(v) = sp.edit().putInt("saverMin", v).apply()
 }

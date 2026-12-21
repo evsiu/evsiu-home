@@ -51,6 +51,18 @@
             </intent-filter>
         </activity>
 
+        <!-- the box's screen saver (Settings > Screen saver): our library's pictures drifting by, as tvOS shows its aerials -->
+        <service
+            android:name=".EvsiuDream"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".HomeInstallReceiver"
             android:exported="false" />

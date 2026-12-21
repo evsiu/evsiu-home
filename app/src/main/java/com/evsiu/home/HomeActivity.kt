@@ -97,6 +97,8 @@ class HomeActivity : TvActivity() {
             val idle = System.currentTimeMillis() - lastKey > ADVANCE_MS
             // a trailer playing or about to start holds the slide (it moves on by itself when the trailer ends)
             val busy = trailer.playing || trailerFor != null
+            val saverMs = prefs.saverMin * 60_000L
+            if (saverMs > 0 && saver == null && System.currentTimeMillis() - lastKey > saverMs && hasWindowFocus()) { startSaver(); main.postDelayed(this, ADVANCE_MS); return }
             if (idle && !busy && items.size > 1 && showingEvsiu() && row == 0 && moving == null && panel == null) show((index + 1) % items.size, 900)
             main.postDelayed(this, ADVANCE_MS)
         }
@@ -134,6 +136,7 @@ class HomeActivity : TvActivity() {
 
     override fun onPause() {
         cancelTrailer()
+        stopSaver()
         DiagSender.flushFrames()
         HomeUpdate.unlisten(updateSeen)
         main.removeCallbacks(advance)
@@ -573,6 +576,8 @@ class HomeActivity : TvActivity() {
     @android.annotation.SuppressLint("GestureBackNavigation") // Back itself goes to TvActivity (OnBackInvokedCallback on API 33+)
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         lastKey = System.currentTimeMillis()
+        // the screensaver: any key only wakes the screen (tvOS), it never also acts on what is underneath
+        if (saver != null) { if (event.action == KeyEvent.ACTION_UP) stopSaver(); return true }
         if (event.action == KeyEvent.ACTION_DOWN) DiagSender.onKey(if (panel != null) "home-control" else if (fullShelf) "home-shelf" else "home")
         val k = event.keyCode
         if (k == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event) // TvActivity: onBack (predictive back on API 33+)
@@ -614,6 +619,32 @@ class HomeActivity : TvActivity() {
 
     private fun backToRow() {
         (tiles.firstOrNull { isEvsiu(it.app.pkg) } ?: tiles.firstOrNull())?.requestFocus()
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- screensaver
+
+    /** evsiu Home's own screensaver (ScreenSaverView.kt), after HomePrefs.saverMin without a key, for firmware that never starts one */
+    private var saver: ScreenSaverView? = null
+
+    private fun startSaver() {
+        if (saver != null || isFinishing) return
+        cancelTrailer()
+        val v = ScreenSaverView(this, media).apply { alpha = 0f }
+        saver = v
+        root.addView(v, FrameLayout.LayoutParams(-1, -1))
+        v.animate().alpha(1f).setDuration(1500).start()
+        v.start()
+        DiagSender.screen = "home-saver"
+    }
+
+    private fun stopSaver() {
+        val v = saver ?: return
+        saver = null
+        lastKey = System.currentTimeMillis()
+        v.stop()
+        v.animate().alpha(0f).setDuration(350).withEndAction { root.removeView(v) }.start()
+        DiagSender.screen = "home"
+        if (showingEvsiu() && row == 0) items.getOrNull(index)?.let { scheduleTrailer(it) }
     }
 
     // ---------------------------------------------------------------------------------------------------------------- Top Shelf trailer
@@ -712,7 +743,7 @@ class HomeActivity : TvActivity() {
     private fun openPanel() {
         if (panel != null) return
         cancelTrailer()
-        val p = ControlPanel(this, backdrop, u, media, io) { closePanel() }
+        val p = ControlPanel(this, backdrop, u, media, io, { closePanel() }, { main.postDelayed({ startSaver() }, 400) })
         panel = p
         root.addView(p.view, FrameLayout.LayoutParams(pti(ControlPanel.WIDTH), -1, Gravity.END).apply {
             topMargin = pti(40f); bottomMargin = pti(40f); rightMargin = pti(40f)
