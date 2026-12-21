@@ -60,4 +60,6 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    // Top Shelf trailers (TrailerLayer.kt): the same player evsiu Media uses for its native previews
+    implementation(libs.media3.exoplayer)
 }

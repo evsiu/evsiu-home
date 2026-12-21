@@ -3,7 +3,6 @@ package com.evsiu.home
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
@@ -68,10 +67,10 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
         else -> false
     }
 
-    private fun tv(sizePt: Float, color: Int, bold: Boolean = true) = TextView(a).apply {
+    private fun tv(sizePt: Float, color: Int) = TextView(a).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_PX, sizePt * u)
         setTextColor(color)
-        typeface = Typeface.create(if (bold) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
+        typeface = Fonts.medium(context)
         includeFontPadding = false
     }
 
@@ -80,7 +79,7 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
     }
 
     private fun note(t: String) {
-        list.addView(tv(22f, 0xB3FFFFFF.toInt(), bold = false).apply { text = t }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = (18f * u).toInt() })
+        list.addView(tv(23f, 0xB3FFFFFF.toInt()).apply { text = t }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = (18f * u).toInt() })
     }
 
     /** one glass row; focused = opaque white with black text (tvOS) */
@@ -112,7 +111,7 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
         list.addView(TextClock(a).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_PX, 76f * u)
             setTextColor(0xFFFFFFFF.toInt())
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = Fonts.medium(context)
             includeFontPadding = false
         }, LinearLayout.LayoutParams(-2, -2))
         list.addView(TextClock(a).apply {

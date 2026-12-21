@@ -5,8 +5,10 @@
 agp = "9.4.0"
 kotlin = "2.4.10"
 junit = "5.13.4"
+media3 = "1.11.1"
 
 [libraries]
+media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }

@@ -26,6 +26,7 @@ import com.evsiu.home.core.home.Badges
 import com.evsiu.home.core.home.Dock
 import com.evsiu.home.core.home.Shelf
 import com.evsiu.home.core.home.ShelfItem
+import com.evsiu.home.core.home.Trailer
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -56,6 +57,9 @@ class HomeActivity : TvActivity() {
 
     private var u = 1f // px per tvOS point (1920 wide)
     private lateinit var root: FrameLayout
+    private lateinit var trailerHost: FrameLayout
+    private lateinit var trailer: TrailerLayer
+    private lateinit var artBox: FrameLayout
     private lateinit var artA: ImageView
     private lateinit var artB: ImageView
     private var artFront = true
@@ -91,7 +95,9 @@ class HomeActivity : TvActivity() {
     private val advance = object : Runnable {
         override fun run() {
             val idle = System.currentTimeMillis() - lastKey > ADVANCE_MS
-            if (idle && items.size > 1 && showingEvsiu() && row == 0 && moving == null && panel == null) show((index + 1) % items.size, 900)
+            // a trailer playing or about to start holds the slide (it moves on by itself when the trailer ends)
+            val busy = trailer.playing || trailerFor != null
+            if (idle && !busy && items.size > 1 && showingEvsiu() && row == 0 && moving == null && panel == null) show((index + 1) % items.size, 900)
             main.postDelayed(this, ADVANCE_MS)
         }
     }
@@ -127,6 +133,7 @@ class HomeActivity : TvActivity() {
     }
 
     override fun onPause() {
+        cancelTrailer()
         DiagSender.flushFrames()
         HomeUpdate.unlisten(updateSeen)
         main.removeCallbacks(advance)
@@ -153,9 +160,9 @@ class HomeActivity : TvActivity() {
     private fun pt(v: Float) = v * u
     private fun pti(v: Float) = (v * u).toInt()
 
-    private fun medium(): Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-    private fun display(): Typeface =
-        if (Build.VERSION.SDK_INT >= 26) try { resources.getFont(R.font.inter_semibold) } catch (_: Exception) { medium() } else medium()
+    // Inter Medium everywhere (Fonts.kt): Apple's tvOS text styles are Medium from the big titles down to captions
+    private fun medium(): Typeface = Fonts.medium(this)
+    private fun display(): Typeface = Fonts.medium(this)
 
     private fun text(sizePt: Float, color: Int, face: Typeface = medium()) = TextView(this).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_PX, pt(sizePt))
@@ -166,10 +173,16 @@ class HomeActivity : TvActivity() {
 
     private fun build() {
         root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
+        // the Top Shelf trailer plays under the artwork (TrailerLayer.kt); the artwork fades out over it on its first picture
+        trailerHost = FrameLayout(this).apply { visibility = View.GONE; clipChildren = true }
+        root.addView(trailerHost, FrameLayout.LayoutParams(-1, -1))
+        trailer = TrailerLayer(this, trailerHost, trailerEvents)
+        artBox = FrameLayout(this)
         artA = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         artB = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f }
-        root.addView(artA, FrameLayout.LayoutParams(-1, -1))
-        root.addView(artB, FrameLayout.LayoutParams(-1, -1))
+        artBox.addView(artA, FrameLayout.LayoutParams(-1, -1))
+        artBox.addView(artB, FrameLayout.LayoutParams(-1, -1))
+        root.addView(artBox, FrameLayout.LayoutParams(-1, -1))
         // scrims: a soft dark from the left (for the shelf text) and from the bottom (for the app row)
         root.addView(View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xB3000000.toInt(), 0x4D000000, 0x00000000))
@@ -222,7 +235,7 @@ class HomeActivity : TvActivity() {
         label = text(27f, 0xFFFFFFFF.toInt()).apply { alpha = 0f; setShadowLayer(pt(8f), 0f, pt(2f), 0x99000000.toInt()) }
         grid.addView(label, FrameLayout.LayoutParams(-2, -2))
         // a quiet note when evsiu Home has an update waiting (HomeUpdate.kt); the Control Center installs it
-        updateNote = text(22f, 0xFFFFFFFF.toInt()).apply {
+        updateNote = text(23f, 0xFFFFFFFF.toInt()).apply {
             text = "Update ready  ·  press Menu"
             setPadding(pti(22f), pti(10f), pti(22f), pti(10f))
             background = GradientDrawable().apply { cornerRadius = pt(24f); setColor(0x40FFFFFF); setStroke(maxOf(1, pti(1.5f)), 0x4DFFFFFF) }
@@ -363,6 +376,7 @@ class HomeActivity : TvActivity() {
 
     private fun scrollTo(r: Int) {
         row = r
+        if (r > 0) cancelTrailer()
         val shift = -pt(r * (ICON_H + ROW_GAP)) - (if (r > 0) pt(ROW_TOP - 200f) else 0f)
         grid.animate().translationY(shift).setDuration(380).setInterpolator(spring).start()
         shelfBox.animate().alpha(if (r == 0) 1f else 0f).setDuration(260).start()
@@ -375,6 +389,7 @@ class HomeActivity : TvActivity() {
         val i = pm.getLeanbackLaunchIntentForPackage(a.pkg) ?: pm.getLaunchIntentForPackage(a.pkg)
             ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(a.pkg).takeIf { it.resolveActivity(pm) != null }
             ?: return
+        cancelTrailer()
         try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
     }
 
@@ -453,13 +468,16 @@ class HomeActivity : TvActivity() {
     private fun show(i: Int, fadeMs: Long) {
         val it = items.getOrNull(i)
         index = i
+        cancelTrailer()
         if (it == null) { showShelfText(null); return }
+        scheduleTrailer(it)
         showShelfText(it)
         images?.load(it.backdrop) { b -> if (items.getOrNull(index) == it && showingEvsiu()) setArt(b, fadeMs) }
         items.getOrNull(i + 1)?.let { n -> images?.load(n.backdrop) { } }
     }
 
     private fun showApp(t: AppTile) {
+        cancelTrailer()
         showShelfText(null)
         val d = (t.getChildAt(0) as? ImageView)?.drawable
         setArt(d?.let { frostOf(it) }, 450)
@@ -545,6 +563,7 @@ class HomeActivity : TvActivity() {
     }
 
     private fun open(it: ShelfItem, play: Boolean) {
+        cancelTrailer()
         val uri = if (play) "evsiu://play/${it.id}" else "evsiu://title/${it.kind}/${it.id}"
         media.open(uri)
     }
@@ -558,6 +577,8 @@ class HomeActivity : TvActivity() {
         val k = event.keyCode
         if (k == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event) // TvActivity: onBack (predictive back on API 33+)
         if (event.action == KeyEvent.ACTION_DOWN) {
+            // the trailer slid the app row away: the first press only brings it back (the trailer keeps playing)
+            if (dockAway && k != KeyEvent.KEYCODE_BACK) { dockBack(); return true }
             panel?.let { p -> if (p.key(event)) return true }
             if (moving != null) {
                 when (k) {
@@ -583,6 +604,7 @@ class HomeActivity : TvActivity() {
         lastKey = System.currentTimeMillis()
         val p = panel
         when {
+            dockAway -> dockBack()
             p != null -> p.back()
             moving != null -> endMove()
             fullShelf -> backToRow()
@@ -594,10 +616,102 @@ class HomeActivity : TvActivity() {
         (tiles.firstOrNull { isEvsiu(it.app.pkg) } ?: tiles.firstOrNull())?.requestFocus()
     }
 
+    // ---------------------------------------------------------------------------------------------------------------- Top Shelf trailer
+
+    /** the title whose trailer is being looked up / waited for (null = none) */
+    private var trailerFor: ShelfItem? = null
+    private var trailerSeq = 0
+    private var dockAway = false
+    private val vp9 by lazy { TrailerLayer.vp9Max() }
+    private val startTrailer = Runnable { trailerFor?.let { fetchTrailer(it, trailerSeq) } }
+    private val dockAwayRun = Runnable {
+        if (trailer.playing && !fullShelf && row == 0 && panel == null && moving == null && System.currentTimeMillis() - lastKey >= Trailer.DOCK_AWAY_MS) {
+            dockAway = true
+            grid.animate().translationY(pt(420f)).alpha(0f).setDuration(520).setInterpolator(spring).start()
+        }
+    }
+
+    private fun trailerAllowed(): Boolean =
+        !isFinishing && hasWindowFocus() && showingEvsiu() && row == 0 && panel == null && moving == null &&
+            System.currentTimeMillis() - lastKey < Trailer.UNATTENDED_MS && server != null
+
+    private fun scheduleTrailer(it: ShelfItem) {
+        trailerFor = it
+        val seq = ++trailerSeq
+        main.removeCallbacks(startTrailer)
+        main.postDelayed({ if (seq == trailerSeq) startTrailer.run() }, Trailer.DELAY_MS)
+    }
+
+    private fun cancelTrailer() {
+        trailerSeq++
+        trailerFor = null
+        main.removeCallbacks(startTrailer)
+        main.removeCallbacks(dockAwayRun)
+        trailer.stop()
+        if (dockAway) dockBack()
+    }
+
+    private fun fetchTrailer(it: ShelfItem, seq: Int) {
+        if (!trailerAllowed()) { if (seq == trailerSeq) trailerFor = null; return }
+        val h = TrailerLayer.screenHeight(this).takeIf { it > 0 } ?: 2160
+        io.execute {
+            val cfg = media.config()
+            val srv = cfg?.server ?: return@execute
+            var st: Trailer.Status = Trailer.Status.None
+            for (n in 0..Trailer.RETRIES) {
+                if (seq != trailerSeq) return@execute
+                st = try {
+                    val c = URL(srv + Trailer.statusPath(it.kind, it.id, h, vp9)).openConnection() as HttpURLConnection
+                    c.connectTimeout = 5000; c.readTimeout = 10000
+                    c.setRequestProperty("Accept", "application/json")
+                    cfg.session?.let { s -> c.setRequestProperty("x-evsiu-session", s) }
+                    try { if (c.responseCode == 200) Trailer.parse(c.inputStream.bufferedReader().use { r -> r.readText() }, srv) else Trailer.Status.None } finally { c.disconnect() }
+                } catch (_: Exception) { Trailer.Status.None }
+                if (st !is Trailer.Status.Pending) break
+                Thread.sleep(Trailer.RETRY_MS)
+            }
+            val ready = st as? Trailer.Status.Ready
+            main.post {
+                if (seq != trailerSeq) return@post
+                if (ready == null || !trailerAllowed() || items.getOrNull(index)?.id != it.id) { trailerFor = null; return@post }
+                trailer.play(ready, it.title)
+            }
+        }
+    }
+
+    private val trailerEvents = object : TrailerLayer.Events {
+        override fun onFirstFrame() {
+            artBox.animate().alpha(0f).setDuration(700).start()
+            main.removeCallbacks(dockAwayRun)
+            main.postDelayed(dockAwayRun, Trailer.DOCK_AWAY_MS)
+        }
+
+        override fun onEnded() {
+            // tvOS moves on to the next preview; one title alone goes back to its picture
+            if (items.size > 1 && showingEvsiu() && row == 0 && panel == null) main.postDelayed({ if (!trailer.playing) show((index + 1) % items.size, 900) }, 600)
+        }
+
+        override fun onStopped(report: Map<String, Any?>) {
+            trailerFor = null
+            artBox.animate().alpha(1f).setDuration(350).start()
+            main.removeCallbacks(dockAwayRun)
+            if (dockAway) dockBack()
+            DiagSender.send(com.evsiu.home.core.Diag.KIND_PLAY, report + mapOf("surface" to "home-trailer"))
+        }
+    }
+
+    private fun dockBack() {
+        dockAway = false
+        lastKey = System.currentTimeMillis()
+        if (!fullShelf) grid.animate().translationY(0f).alpha(1f).setDuration(380).setInterpolator(spring).start()
+        if (trailer.playing) { main.removeCallbacks(dockAwayRun); main.postDelayed(dockAwayRun, Trailer.DOCK_AWAY_MS) }
+    }
+
     // ---------------------------------------------------------------------------------------------------------------- Control Center
 
     private fun openPanel() {
         if (panel != null) return
+        cancelTrailer()
         val p = ControlPanel(this, backdrop, u, media, io) { closePanel() }
         panel = p
         root.addView(p.view, FrameLayout.LayoutParams(pti(ControlPanel.WIDTH), -1, Gravity.END).apply {
