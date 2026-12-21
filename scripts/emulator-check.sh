@@ -32,6 +32,8 @@ is "App Store" $RIGHT
 is "Photos" $DOWN; sleep 1; shot 03-second-row
 is "Movie Center" $LEFT
 is "System Update" $DOWN; sleep 1; shot 04-last-row
+is "Who's watching" MENU; sleep 1; shot 04b-control-center-over-apps
+is "System Update" BACK
 is "System Update" $DOWN
 is "Browser" $UP $LEFT $LEFT
 is "evsiu Media" $UP
@@ -52,7 +54,8 @@ is "YouTube" $RIGHT
 is "Move" --longpress $OK; sleep 1; shot 10-hold-menu
 is "New folder" $DOWN
 is "YouTube" BACK
-is "New folder" --longpress $OK $DOWN
+is "Move" --longpress $OK   # on its own: --longpress would hold every key that follows it
+is "New folder" $DOWN
 is "Folder" $OK; sleep 2; shot 11-folder-made
 is "YouTube" $OK; sleep 1; shot 12-folder-open
 is "Remove from folder" --longpress $OK; sleep 1; shot 12b-folder-menu

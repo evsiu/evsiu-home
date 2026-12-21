@@ -127,9 +127,9 @@ class ControlPanel(
         }
         init {
             val label = ui.text(25f).apply { text = name; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-            icon.background = ui.plate(0x2EFFFFFF, 32f)
+            icon.background = ui.plate(0x2EFFFFFF, 30f)
             val p = ui.px(16f); icon.setPadding(p, p, p, p)
-            box.addView(icon, LinearLayout.LayoutParams(ui.px(64f), ui.px(64f)))
+            box.addView(icon, LinearLayout.LayoutParams(ui.px(60f), ui.px(60f)))
             val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
             words.addView(label)
             words.addView(state, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.px(6f) })
@@ -137,7 +137,7 @@ class ControlPanel(
             ui.focusable(box, 30f, Ui.PLATE, 1.03f) { ink, soft ->
                 label.setTextColor(ink); state.setTextColor(soft)
                 icon.imageTintList = ColorStateList.valueOf(ink)
-                icon.background = ui.plate(if (ink == Ui.BLACK) 0x1F000000 else 0x2EFFFFFF, 32f)
+                icon.background = ui.plate(if (ink == Ui.BLACK) 0x1F000000 else 0x2EFFFFFF, 30f)
             }
             box.setOnClickListener { act(this) }
         }
@@ -167,7 +167,7 @@ class ControlPanel(
         all += Control(R.drawable.g_settings, "Settings", if (HomeUpdate.state is HomeUpdate.State.Available) "Update ready" else "All settings") { settings() }
         for (pair in all.chunked(2)) {
             val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false }
-            pair.forEachIndexed { i, c -> row.addView(c.box, LinearLayout.LayoutParams(0, ui.px(112f), 1f).apply { if (i > 0) leftMargin = ui.px(16f) }) }
+            pair.forEachIndexed { i, c -> row.addView(c.box, LinearLayout.LayoutParams(0, ui.px(102f), 1f).apply { if (i > 0) leftMargin = ui.px(16f) }) }
             list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = if (pair.last() === all.last()) 0 else ui.px(16f) })
         }
         if (first == null) first = all.first().box

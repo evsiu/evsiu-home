@@ -1137,13 +1137,23 @@ class HomeActivity : TvActivity() {
         root.addView(p.view, FrameLayout.LayoutParams(pti(ControlPanel.WIDTH), -2, Gravity.TOP or Gravity.END).apply { topMargin = pti(50f); rightMargin = pti(50f) })
         locks()
         p.show()
+        // with a Now Playing card, or over a scrolled grid, it reaches the apps: they step back so the two never read as one
+        p.view.measure(View.MeasureSpec.makeMeasureSpec(pti(ControlPanel.WIDTH), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        if (row > 0 || pti(50f) + p.view.measuredHeight > pti(ROW_TOP - 44f)) appsBack(true)
         DiagSender.screen = "home-control"
+    }
+
+    private fun appsBack(on: Boolean) {
+        for (t in tiles) t.quiet(on)
+        dockGlass.animate().alpha(if (row > 0) 0f else if (on) 0.3f else 1f).setDuration(200).start()
+        label.animate().alpha(if (on) 0f else 1f).setDuration(200).start()
     }
 
     private fun closePanel() {
         val p = panel ?: return
         panel = null
         DiagSender.screen = "home"
+        if (!fullShelf) appsBack(false)
         handBack()
         p.hide { root.removeView(p.view) }
     }
