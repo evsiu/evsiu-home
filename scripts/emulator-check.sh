@@ -74,7 +74,7 @@ t = []
 for line in sys.stdin:
     f = line.strip().split(",")
     if len(f) > 14 and f[0].isdigit() and f[0] == "0":
-        t.append((int(f[11]) - int(f[5])) / 1e6)   # HandleInputStart .. SyncQueued: input, animation, layout, draw on the main thread
+        t.append((int(f[9]) - int(f[5])) / 1e6)   # HandleInputStart .. SyncQueued: input, animation, layout, draw on the main thread
 t.sort()
 if t: print(f"main thread per frame: {len(t)} frames, half under {t[len(t)//2]:.1f} ms, 95% under {t[int(len(t)*.95)]:.1f} ms, worst {t[-1]:.1f} ms")
 else: print("main thread per frame: no numbers")' | tee -a "$out/summary.txt"
