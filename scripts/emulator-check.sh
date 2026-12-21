@@ -22,17 +22,18 @@ adb logcat -c
 apps='com.evsiu.cinema.tv=evsiu Media;com.google.android.youtube.tv=YouTube;com.zidoo.music=Zidoo Music;com.android.tv.settings=Settings;com.zidoo.zidoofile=File Manager;com.zidoo.poster=Movie Center;com.android.gallery=Photos;com.android.browser=Browser;com.zidoo.update=System Update;com.zidoo.cast=Screen Cast;com.zidoo.remote=Remote Control;com.zidoo.store=App Store;com.android.calendar=Calendar'
 adb shell "am start -W -n com.evsiu.home/.HomeActivity --es demoServer http://10.0.2.2:4320 --es demoApps '$apps'"
 sleep 9
-is "evsiu Media"; shot 01-home
+is "Ana"; shot 00-whos-watching-on-wake   # the emulator has just booted, which counts as waking up
+is "evsiu Media" BACK; sleep 1; shot 01-home
 is "YouTube" $RIGHT
 is "Zidoo Music" $RIGHT; sleep 1; shot 02-app-focused
 is "Settings" $RIGHT
 is "App Store" $RIGHT
 is "App Store" $RIGHT
-is "File Manager" $DOWN; sleep 1; shot 03-second-row
-is "Calendar" $LEFT
+is "Photos" $DOWN; sleep 1; shot 03-second-row
+is "Movie Center" $LEFT
 is "System Update" $DOWN; sleep 1; shot 04-last-row
 is "System Update" $DOWN
-is "Browser" $UP $LEFT $LEFT $LEFT
+is "Browser" $UP $LEFT $LEFT
 is "evsiu Media" $UP
 is "Resume" $UP; sleep 1; shot 05-top-shelf
 is "More info" $RIGHT
@@ -52,8 +53,7 @@ is "Move" --longpress $OK; sleep 1; shot 10-hold-menu
 is "New folder" $DOWN
 is "YouTube" BACK
 is "New folder" --longpress $OK $DOWN
-key $OK; sleep 2; shot 11-folder-made
-is "Folder" $LEFT $RIGHT
+is "Folder" $OK; sleep 2; shot 11-folder-made
 is "YouTube" $OK; sleep 1; shot 12-folder-open
 is "Folder" BACK
 is "Settings" $RIGHT $RIGHT
@@ -68,7 +68,9 @@ adb shell dumpsys gfxinfo com.evsiu.home reset > /dev/null
 adb shell "for i in 1 2 3 4 5 6; do input keyevent DPAD_LEFT DPAD_LEFT DPAD_LEFT DPAD_DOWN DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_UP; done"
 is "Settings"
 adb shell dumpsys gfxinfo com.evsiu.home | grep -E "Total frames|Janky|percentile" | head -7 | tee -a "$out/summary.txt"
-is "evsiu Media" HOME
+# Home pressed while on Home (the emulator keeps its own launcher as the default one, so the press is sent directly)
+adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n com.evsiu.home/.HomeActivity > /dev/null
+is "evsiu Media"
 adb logcat -d > "$out/logcat.txt"
 crash=$(grep -cE "FATAL EXCEPTION|ANR in com.evsiu" "$out/logcat.txt" || true)
 [ "$crash" = 0 ] || { say "FAIL  $crash crash or freeze lines in the log"; grep -A12 "FATAL EXCEPTION" "$out/logcat.txt" | head -40; fails=$((fails + 1)); }

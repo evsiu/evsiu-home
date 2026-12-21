@@ -448,7 +448,8 @@ class HomeActivity : TvActivity() {
         }
         grid.layoutParams = grid.layoutParams.apply { height = pti(((apps.size + Dock.SIZE - 1) / Dock.SIZE).coerceAtLeast(1) * (ICON_H + ROW_GAP)) }
         label.bringToFront()
-        lastFocusIndex = tiles.indexOfFirst { it.app.pkg == had }.coerceAtLeast(0)
+        // its tile went (into a folder, hidden): the one that took its place
+        lastFocusIndex = tiles.indexOfFirst { it.app.pkg == had }.takeIf { it >= 0 } ?: lastFocusIndex.coerceIn(0, (tiles.size - 1).coerceAtLeast(0))
         locks()
         if (onHome) tiles.getOrNull(lastFocusIndex)?.requestFocus()
     }
@@ -927,7 +928,7 @@ class HomeActivity : TvActivity() {
             val w = pti(TileMenu.WIDTH)
             val right = loc[0] + t.width + pti(40f)
             val x = if (right + w < root.width - pti(40f)) right else (loc[0] - w - pti(40f)).coerceAtLeast(pti(40f))
-            root.addView(m, FrameLayout.LayoutParams(w, -2).apply { leftMargin = x; topMargin = loc[1].coerceIn(pti(40f), (root.height - pti(240f)).coerceAtLeast(pti(40f))) })
+            root.addView(m, FrameLayout.LayoutParams(w, -2).apply { leftMargin = x; topMargin = menuTop(m, w, loc[1]) })
             locks()
             m.show()
         }
@@ -993,10 +994,16 @@ class HomeActivity : TvActivity() {
         val w = pti(TileMenu.WIDTH)
         val right = loc[0] + t.width + pti(40f)
         val x = if (right + w < root.width - pti(40f)) right else (loc[0] - w - pti(40f)).coerceAtLeast(pti(40f))
-        val y = (loc[1] - pti(20f)).coerceIn(pti(40f), (root.height - pti(320f)).coerceAtLeast(pti(40f)))
+        val y = menuTop(m, w, loc[1])
         root.addView(m, FrameLayout.LayoutParams(w, -2).apply { leftMargin = x; topMargin = y })
         locks()
         m.show()
+    }
+
+    /** level with its tile, moved up as far as it takes for the whole menu to be on screen */
+    private fun menuTop(m: TileMenu, w: Int, tileTop: Int): Int {
+        m.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        return (tileTop - pti(20f)).coerceIn(pti(40f), (root.height - m.measuredHeight - pti(40f)).coerceAtLeast(pti(40f)))
     }
 
     private fun closeTileMenu() {

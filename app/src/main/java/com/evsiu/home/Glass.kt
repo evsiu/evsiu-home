@@ -133,6 +133,7 @@ class GlassView(context: Context, private val backdrop: Backdrop, var radius: Fl
             tint.shader = null
         }
         c.restore()
+        if (radius <= 0f) return // a full-screen sheet has no edge to catch light
         val inset = rim.strokeWidth / 2
         c.drawRoundRect(inset, inset, width - inset, height - inset, radius, radius, rim)
     }

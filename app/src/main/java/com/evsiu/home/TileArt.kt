@@ -189,6 +189,13 @@ class Frost(val glass: Bitmap, val luma: Double, val picture: Bitmap?) {
             val small = Bitmap.createScaledBitmap(src, W, H, true)
             val px = IntArray(W * H)
             small.getPixels(px, 0, W, 0, 0, W, H)
+            // an app's colours behind its row stay in the dark: a white or bright green banner must not light up the room
+            if (picture) for (i in px.indices) {
+                val c = px[i]; val r = (c shr 16) and 255; val g = (c shr 8) and 255; val b = c and 255
+                val grey = (r * 54 + g * 183 + b * 19) shr 8
+                fun k(v: Int) = ((v * 3 + grey) / 4 * 0.42f).toInt()
+                px[i] = (0xFF shl 24) or (k(r) shl 16) or (k(g) shl 8) or k(b)
+            }
             val out = StackBlur.blur(px, W, H, 6)
             val pic = if (picture) make(StackBlur.blur(px, W, H, 14)) else null
             if (small != src) small.recycle()

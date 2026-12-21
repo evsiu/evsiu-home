@@ -27,6 +27,7 @@ class TileMenu(context: Context, backdrop: Backdrop, private val u: Float, choic
             val lit = GradientDrawable().apply { cornerRadius = 18f * u; setColor(0xFFFFFFFF.toInt()) }
             val r = TextView(context).apply {
                 text = label
+                contentDescription = label
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, 27f * u)
                 setTextColor(0xFFFFFFFF.toInt())
                 typeface = Fonts.medium(context)
