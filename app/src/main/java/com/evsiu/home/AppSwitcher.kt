@@ -43,7 +43,7 @@ class AppSwitcher(
         val h = (CARD_W * 0.6f * u).toInt()
         val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; isFocusable = true; isFocusableInTouchMode = true; clipChildren = false; defaultFocusHighlightOff(this); contentDescription = a.label }
         // the card (box) takes focus and OK; the tile inside is only its picture
-        val tile = AppTile(context, a, art, 30f * u).apply { isFocusable = false; isFocusableInTouchMode = false }
+        val tile = AppTile(context, a, art, 30f * u, grow = 1.1f).apply { isFocusable = false; isFocusableInTouchMode = false }
         val name = TextView(context).apply {
             text = a.label
             setTextSize(TypedValue.COMPLEX_UNIT_PX, 28f * u)

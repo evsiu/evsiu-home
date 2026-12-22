@@ -34,6 +34,7 @@ class SettingsPage(
     private val io: ExecutorService,
     private val saverNow: () -> Unit,
     private val appsChanged: () -> Unit,
+    private val resized: () -> Unit,
 ) : FrameLayout(a) {
     private val ui = Ui(a, u)
     private val main = Handler(Looper.getMainLooper())
@@ -141,10 +142,6 @@ class SettingsPage(
         fun value(v: String) { now.text = v }
     }
 
-    private fun heading(t: String) {
-        list.addView(ui.text(22f, Ui.SOFT).apply { text = t }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = ui.px(32f); topMargin = ui.px(if (rows.isEmpty()) 0f else 28f); bottomMargin = ui.px(16f) })
-    }
-
     private fun row(icon: Int, name: String, text: String, value: String? = null, arrow: Boolean = false, below: Boolean = false, act: (Row) -> Unit = {}): Row {
         val r = Row(icon, name, text, value, arrow, below, act)
         rows += r
@@ -156,29 +153,67 @@ class SettingsPage(
 
     // -------------------------------------------------------------------------------------------------------------- pages
 
+    /** Apple's own order: General, Profiles, Apps, Remotes, Video and Audio, Screen Saver, Network, System; then the box's own settings */
     private fun home() {
         title.text = "Settings"
-        heading("General")
-        row(R.drawable.g_person, "Ask who's watching", "Shows the profiles each time the box wakes up.", onOff(prefs.whoOnWake)) { prefs.whoOnWake = !prefs.whoOnWake; it.value(onOff(prefs.whoOnWake)) }
-        row(R.drawable.g_saver, "Screen saver", "Pictures from your films and shows, drifting slowly when nobody is using the remote.", Aerials.label(prefs.saverMin), arrow = true) { open(::saver) }
-        row(if (prefs.clicks) R.drawable.g_sound else R.drawable.g_mute, "Click sounds", "A soft tick as you move around Home.", onOff(prefs.clicks)) { prefs.clicks = !prefs.clicks; it.value(onOff(prefs.clicks)) }
-        heading("Picture and sound")
-        dolbyVision()
-        row(R.drawable.g_info, "What this setup supports", "The picture and sound formats your box, TV and soundbar really take, measured by evsiu Media.", arrow = true) { open(::deviceInfo) }
-        heading("Connections")
-        row(R.drawable.g_network, "Network", "Wi-Fi and wired network.", arrow = true) { ControlPanel.start(a, Intent(Settings.ACTION_WIFI_SETTINGS), Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
-        row(R.drawable.g_bluetooth, "Remotes and Bluetooth", "Pair a remote, headphones or a keyboard.", arrow = true) { ControlPanel.start(a, Intent(Settings.ACTION_BLUETOOTH_SETTINGS), Intent(Settings.ACTION_SETTINGS)) }
-        heading("Apps")
+        row(R.drawable.g_settings, "General", "App size, click sounds and which home screen the box starts with.", arrow = true) { open(::general) }
+        row(R.drawable.g_person, "Profiles", "Who is asked when the box wakes up.", arrow = true) { open(::profiles) }
         val n = prefs.hidden.size
-        row(R.drawable.g_eyeoff, "Hidden apps", "Apps you hid from Home. Hold OK on any app to hide it.", if (n == 0) "None" else n.toString(), arrow = true) { open(::hidden) }
+        row(R.drawable.g_apps, "Apps", "Hidden apps, and what each app may do.", if (n == 0) null else "$n hidden", arrow = true) { open(::apps) }
+        row(R.drawable.g_bluetooth, "Remotes and Bluetooth", "Pair a remote, headphones or a keyboard.", arrow = true) { ControlPanel.start(a, Intent(Settings.ACTION_BLUETOOTH_SETTINGS), Intent(Settings.ACTION_SETTINGS)) }
+        row(R.drawable.g_picture, "Video and Audio", "Dolby Vision, where the sound goes, and what this setup supports.", arrow = true) { open(::videoAudio) }
+        row(R.drawable.g_saver, "Screen saver", "Pictures from your films and shows, drifting slowly when nobody is using the remote.", Aerials.label(prefs.saverMin), arrow = true) { open(::saver) }
+        row(R.drawable.g_network, "Network", "Wi-Fi and wired network.", ControlPanel.connection(a), arrow = true) { ControlPanel.start(a, Intent(Settings.ACTION_WIFI_SETTINGS), Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+        row(R.drawable.g_box, "System", "Software update, developer screens, and sleep.", if (HomeUpdate.state is HomeUpdate.State.Available) "Update ready" else null, arrow = true) { open(::system) }
+        row(R.drawable.g_box, "Zidoo settings", "Everything else, in the box's own settings.", arrow = true) { boxSettings() }
+    }
+
+    /** the Zidoo's settings app; Android's own on any other box */
+    private fun boxSettings() {
+        val z = a.packageManager.getLaunchIntentForPackage("com.android.quick.settings")
+        if (z != null) ControlPanel.start(a, z, Intent(Settings.ACTION_SETTINGS)) else ControlPanel.start(a, Intent(Settings.ACTION_SETTINGS))
+    }
+
+    private fun general() {
+        title.text = "General"
+        fun size() = if (prefs.largeTiles) "Large" else "Default"
+        row(R.drawable.g_apps, "App size", "Default shows six apps in a row, Large shows five.", size()) { prefs.largeTiles = !prefs.largeTiles; it.value(size()); resized() }
+        row(if (prefs.clicks) R.drawable.g_sound else R.drawable.g_mute, "Click sounds", "A soft tick as you move around Home.", onOff(prefs.clicks)) { prefs.clicks = !prefs.clicks; it.value(onOff(prefs.clicks)) }
         row(R.drawable.g_music, "Now Playing", "Lets Control Center show and control what is playing in any app. The box asks for Notification access once.", onOff(NowPlayingAccess.allowed(a)), arrow = true) {
             ControlPanel.start(a, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS), Intent(Settings.ACTION_SETTINGS))
         }
-        heading("System")
+        row(R.drawable.g_home, "Home app", "Choose which home screen the box starts with: evsiu Home or the Zidoo's own.", arrow = true) { ControlPanel.start(a, Intent(Settings.ACTION_HOME_SETTINGS), Intent(Settings.ACTION_SETTINGS)) }
+    }
+
+    private fun profiles() {
+        title.text = "Profiles"
+        row(R.drawable.g_person, "Ask who's watching", "Shows the profiles each time the box wakes up.", onOff(prefs.whoOnWake)) { prefs.whoOnWake = !prefs.whoOnWake; it.value(onOff(prefs.whoOnWake)) }
+    }
+
+    private fun apps() {
+        title.text = "Apps"
+        val n = prefs.hidden.size
+        row(R.drawable.g_eyeoff, "Hidden apps", "Apps you hid from Home. Hold OK on any app to hide it.", if (n == 0) "None" else n.toString(), arrow = true) { open(::hidden) }
+        row(R.drawable.g_apps, "All apps", "Storage, permissions and removal, in the box's own list.", arrow = true) { ControlPanel.start(a, Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS), Intent(Settings.ACTION_APPLICATION_SETTINGS), Intent(Settings.ACTION_SETTINGS)) }
+    }
+
+    private fun videoAudio() {
+        title.text = "Video and Audio"
+        dolbyVision()
+        val out = row(R.drawable.g_sound, "Sound output", "The plug the box sends its sound to. For a TV and soundbar over HDMI it has to be HDMI; it is changed in the Zidoo's own settings, under Audio.", "", arrow = true) { boxSettings() }
+        io.execute {
+            val tag = Box.soundOutput()
+            main.post { out.value(when (tag) { null -> "Not known"; "SPDIF" -> "Optical"; "AV" -> "Analog"; else -> tag }) }
+        }
+        row(R.drawable.g_picture, "Match frame rate", "Lets the TV follow each film's own frame rate, so slow pans stay even. In the Zidoo's settings: Display, then Resolution.", arrow = true) { boxSettings() }
+        row(R.drawable.g_info, "What this setup supports", "The picture and sound formats your box, TV and soundbar really take, measured by evsiu Media.", arrow = true) { open(::deviceInfo) }
+    }
+
+    private fun system() {
+        title.text = "System"
         update()
-        row(R.drawable.g_home, "Home app", "Choose which home screen the box starts with.", arrow = true) { ControlPanel.start(a, Intent(Settings.ACTION_HOME_SETTINGS), Intent(Settings.ACTION_SETTINGS)) }
+        row(R.drawable.g_moon, "Sleep now", "Turns the box off. The power key wakes it.") { r -> io.execute { if (!Box.sleepNow()) main.post { r.value("Use the power key") } } }
         row(R.drawable.g_code, "Developer", "Hidden settings screens this box still has.", arrow = true) { open(::developer) }
-        row(R.drawable.g_box, "All box settings", "Everything else, in the box's own settings.", arrow = true) { ControlPanel.start(a, Intent(Settings.ACTION_SETTINGS)) }
     }
 
     /** the Dolby Vision A/B switch for the picture test: base layer (HDR10 / HDR10+) or the box's Dolby decoder with VS10 */

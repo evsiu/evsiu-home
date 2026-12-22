@@ -12,6 +12,24 @@ object Folders {
     private const val F = '\u001e' // between folders
     private const val P = '\u001f' // between a folder's parts
 
+    /** the box's helper apps: useful once in a while, so they start out together in one folder instead of filling the grid */
+    private val TOOLS = listOf(
+        "com.zidoo.control.center", "com.zidoo.shortcut.key", "com.zidoo.custom.power", "com.zidoo.usb.install", "com.zidoo.clear", "com.zidoo.ota.update",
+        "com.zidoo.key.installation", "com.zidoo.rs232.control", "com.zidoo.setupwizard", "com.zidoo.cnc", "de.szalkowski.activitylauncher",
+    )
+
+    /** the folder a fresh evsiu Home starts with, or none when the box has only a few of [TOOLS] */
+    fun starter(installed: List<AppEntry>): List<Folder> {
+        val have = installed.map { it.pkg }.toSet()
+        val inside = TOOLS.filter { it in have }
+        return if (inside.size < 3) emptyList() else listOf(Folder("1", "Box tools", inside))
+    }
+
+    /** names offered for a folder (picked with the remote, no typing) */
+    val NAMES = listOf("Movies and TV", "Music", "Games", "Sports", "Kids", "Photos", "Box tools", "More")
+
+    fun rename(list: List<Folder>, id: String, name: String): List<Folder> = list.map { if (it.id == id) it.copy(name = name) else it }
+
     fun isFolder(pkg: String) = pkg.startsWith(PREFIX)
     fun idOf(pkg: String) = pkg.removePrefix(PREFIX)
 

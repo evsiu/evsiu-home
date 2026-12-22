@@ -76,7 +76,7 @@ object HomeUpdate {
                     }
                 } finally { c.disconnect() }
             } catch (e: Exception) { AppUpdate.Parsed.Bad(e.javaClass.simpleName) }
-            sp.edit().putLong("updateCheck", System.currentTimeMillis()).apply()
+            if (r !is AppUpdate.Parsed.Bad) sp.edit().putLong("updateCheck", System.currentTimeMillis()).apply()
             set(when (r) {
                 is AppUpdate.Parsed.Ok ->
                     if (AppUpdate.isOfferable(r.info, installedCode(app), app.packageName, Build.VERSION.SDK_INT, "home")) State.Available(r.info)

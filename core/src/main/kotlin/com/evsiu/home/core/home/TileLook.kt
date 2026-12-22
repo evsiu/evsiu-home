@@ -6,14 +6,24 @@ package com.evsiu.home.core.home
  * their own TV banner; an app with only an icon gets a tile made from it: the icon's own ground carried on over the whole tile
  * (TileArt.kt).
  */
-enum class Glyph { SETTINGS, FILES, MUSIC, VIDEO, PHOTOS, BROWSER, STORE, UPDATE, HOME, CAST, REMOTE, DISC, NETWORK, CLOCK, CALENDAR, CALCULATOR, DOWNLOAD, GAME, CAMERA, WEATHER, SEARCH, TV }
+enum class Glyph { SETTINGS, FILES, MUSIC, VIDEO, PHOTOS, BROWSER, STORE, UPDATE, HOME, CAST, REMOTE, DISC, NETWORK, CLOCK, CALENDAR, CALCULATOR, DOWNLOAD, GAME, CAMERA, WEATHER, SEARCH, TV, APPS, INSTALL, CLEAN, SLIDERS, POWER, KEYS, SERIAL, WAND, TOOLS, WINDOW }
 
 object TileLooks {
-    private val SYSTEM = listOf("com.zidoo.", "com.android.", "com.droidlogic.", "com.amlogic.", "android.", "com.google.android.documentsui", "com.google.android.tv.settings")
+    private val SYSTEM = listOf("com.zidoo.", "com.android.", "com.droidlogic.", "com.amlogic.", "android.", "com.eversolo.", "de.szalkowski.activitylauncher", "com.google.android.documentsui", "com.google.android.tv.settings")
     /** Google / vendor apps with good art of their own that merely start with a system prefix */
     private val OWN_ART = setOf("com.android.vending", "com.android.chrome")
 
     fun isSystem(pkg: String): Boolean = pkg !in OWN_ART && SYSTEM.any { pkg.startsWith(it) }
+
+    /** the apps this box is known to bring, each with a picture of its own (their names alone gave several the same one) */
+    private val KNOWN = mapOf(
+        "de.szalkowski.activitylauncher" to Glyph.APPS, "com.zidoo.usb.install" to Glyph.INSTALL, "com.zidoo.clear" to Glyph.CLEAN,
+        "com.eversolo.eversolocd" to Glyph.DISC, "com.zidoo.control.center" to Glyph.SLIDERS, "com.zidoo.poster" to Glyph.VIDEO,
+        "com.zidoo.imageplayer" to Glyph.PHOTOS, "com.zidoo.key.installation" to Glyph.TOOLS, "com.zidoo.fileexplorer" to Glyph.FILES,
+        "com.zidoo.audioplayer" to Glyph.MUSIC, "com.zidoo.custom.power" to Glyph.POWER, "com.zidoo.rs232.control" to Glyph.SERIAL,
+        "com.zidoo.setupwizard" to Glyph.WAND, "com.zidoo.shortcut.key" to Glyph.KEYS, "com.zidoo.ota.update" to Glyph.UPDATE,
+        "com.zidoo.cnc" to Glyph.WINDOW,
+    )
 
     // first match wins, so the more specific words come first
     private val RULES: List<Pair<Glyph, List<String>>> = listOf(
@@ -43,11 +53,44 @@ object TileLooks {
 
     /** our own tile for a system app, matched on its name first, then its package; null = no fitting glyph, use the app's icon */
     fun forApp(pkg: String, label: String): Glyph? {
+        if (label == Dock.ZIDOO_HOME) return Glyph.HOME
         if (!isSystem(pkg)) return null
+        KNOWN[pkg]?.let { return it }
         val l = " " + label.lowercase() + " "
         val p = pkg.substringAfter('.').substringAfter('.').lowercase()
         return (RULES.firstOrNull { (_, w) -> w.any { word(l, it) } } ?: RULES.firstOrNull { (_, w) -> w.any { it.length > 3 && p.contains(it) } })?.first
     }
+
+    /**
+     * The pictures for a whole grid, no two alike: an app that would repeat one already taken keeps its own icon instead (it is
+     * missing from the answer). The apps we know by package choose first, then the rest in the order given.
+     */
+    fun assign(apps: List<AppEntry>): Map<String, Glyph> {
+        val out = LinkedHashMap<String, Glyph>()
+        for (a in apps.sortedBy { if (it.label == Dock.ZIDOO_HOME || it.pkg in KNOWN || it.pkg in Dock.SETTINGS) 0 else 1 }) {
+            val g = forApp(a.pkg, a.label) ?: continue
+            if (g !in out.values) out[a.pkg] = g
+        }
+        return out
+    }
+
+    /**
+     * Nothing to see: a [w] x [h] picture that is one colour or a smooth fade (an app whose banner is only a ground, an icon whose
+     * mark did not draw). Looks for edges: a drawing has them, a gradient does not.
+     */
+    fun blank(px: IntArray, w: Int, h: Int): Boolean {
+        var edges = 0
+        for (y in 0 until h) for (x in 0 until w - 2) if (far(px[y * w + x], px[y * w + x + 2]) > 22) edges++
+        return edges < w * h / 250
+    }
+
+    /** the letter for an app with no usable picture at all, and its ground (its own colour, always the same for one app) */
+    fun letter(label: String): String = label.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "•"
+    fun letterGround(pkg: String): Pair<Int, Int> = LETTERS[(pkg.hashCode() and 0x7FFFFFFF) % LETTERS.size]
+    private val LETTERS = listOf(
+        0xFF4D8DFF.toInt() to 0xFF1D3FB8.toInt(), 0xFF37C6B4.toInt() to 0xFF0B6B66.toInt(), 0xFFFF9A5A.toInt() to 0xFFC7432B.toInt(),
+        0xFFB982FF.toInt() to 0xFF5A24B0.toInt(), 0xFFFF7FA8.toInt() to 0xFFB02460.toInt(), 0xFF7CCB62.toInt() to 0xFF2C7434.toInt(),
+    )
 
     /** short words only count whole ("tv", "ota"), longer ones also inside another ("filemanager") */
     private fun word(l: String, w: String): Boolean = if (w.length > 3) l.contains(w) else Regex("[^a-z]" + Regex.escape(w) + "[^a-z]").containsMatchIn(l)

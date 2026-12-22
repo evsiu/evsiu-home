@@ -30,6 +30,7 @@ import com.evsiu.home.core.home.Folders
 import com.evsiu.home.core.home.Shelf
 import com.evsiu.home.core.home.ShelfItem
 import com.evsiu.home.core.home.SoundOutput
+import com.evsiu.home.core.home.TileLooks
 import com.evsiu.home.core.home.Trailer
 import com.evsiu.home.core.home.Who
 import com.evsiu.home.core.home.WhoIsWatching
@@ -40,17 +41,18 @@ import java.util.concurrent.Executors
 /**
  * The box's home screen (Home app), built the tvOS way for Edison's Zidoo (thread "Set up the Zidoo Z9X 8K right", 20 Dec 2026):
  *
- * - Full-bleed artwork fills the screen behind everything (the Top Shelf). With evsiu Media focused it shows Continue watching,
- *   then the Home page's featured titles, with Resume / More info; any other app focused shows that app's own banner, frosted.
- * - Apps sit in rows of five wide rounded tiles (320×192 on a 1920×1080 grid, 40 apart, 80 from the edges). The first row rests
- *   on a clear glass shelf (Glass.kt). Focus = grow + lift + tilt + sheen, never a border; only the focused app shows its name.
- * - Up from the first row opens the Top Shelf full screen (the row slides away; Left / Right at the ends of the buttons change
- *   the title). Down past the first row scrolls the grid up over dimmed art.
+ * Sizes and states are measured from Apple's own tvOS 27 pictures of its home screen (22 Dec 2026):
+ * - Full-bleed artwork fills the screen (the Top Shelf). With evsiu Media focused: Continue watching, then the Home page's featured
+ *   titles, only the title's logo at the top left. Any other app focused: that app's own colours, very soft.
+ * - Apps sit in rows of six 5:3 tiles (or five, Settings > App size). The first row rests on a clear glass bar (Glass.kt) and shows
+ *   no names; below it only the focused app shows its name. Focus = grow 1.22x + lift + tilt + sheen, never a border.
+ * - Up from the first row opens the Top Shelf full screen with its facts and buttons (the row slides away; Left / Right at the ends
+ *   of the buttons change the title). Down scrolls the bar up with the grid; the artwork behind becomes a soft blur that ends dark.
+ * - Time and profile stand in a small glass capsule at the top right.
  * - Hold OK on a tile for its menu (Move, folders, Hide). Menu opens the Control Center (ControlPanel.kt); Settings is its own page
  *   (SettingsPage.kt), also behind the Settings tile.
  * - The remote's arrows are answered here (Dock.neighbour), not by Android's focus search, and only the layer on top can hold focus
  *   ([locks]), so a press always moves something the person can see.
- * - No clock on the home screen itself (tvOS has none); the time is in the Control Center.
  *
  * Pictures come only from the app's own server; nothing else is fetched. Nothing animates while idle except the shelf's slow
  * change every [ADVANCE_MS], which pauses while the remote is in use.
@@ -61,6 +63,11 @@ class HomeActivity : TvActivity() {
     @Volatile private var server: String? = null
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "evsiu-home").also { it.isDaemon = true } }
+    /** the server's answers for the Top Shelf; its own thread, so a slow network never holds the apps back */
+    private val net = Executors.newSingleThreadExecutor { r -> Thread(r, "evsiu-home-net").also { it.isDaemon = true } }
+    /** looks trailers up (it waits between tries) */
+    private val clips = Executors.newSingleThreadExecutor { r -> Thread(r, "evsiu-home-clips").also { it.isDaemon = true } }
+    private val painters = Executors.newFixedThreadPool(3) { r -> Thread(r, "evsiu-home-tiles").also { it.isDaemon = true; it.priority = Thread.NORM_PRIORITY - 1 } }
     private var images: HomeImages? = null
     private val backdrop = Backdrop()
 
@@ -72,10 +79,19 @@ class HomeActivity : TvActivity() {
     private lateinit var artA: ImageView
     private lateinit var artB: ImageView
     private var artFront = true
-    private lateinit var dim: View
+    /** the artwork as a soft blur ending dark, behind the scrolled rows */
+    private lateinit var wall: FrameLayout
+    private lateinit var wallArt: ImageView
+    private lateinit var shade: View
+    private lateinit var logoBox: LinearLayout
+    private lateinit var logo: ImageView
+    private lateinit var logoTitle: TextView
+    private lateinit var logoNote: TextView
+    private lateinit var hint: LinearLayout
+    private lateinit var status: StatusPill
     private lateinit var shelfBox: LinearLayout
     private lateinit var caption: TextView
-    private lateinit var logo: ImageView
+    private lateinit var shelfLogo: ImageView
     private lateinit var title: TextView
     private lateinit var meta: TextView
     private lateinit var badges: LinearLayout
@@ -94,6 +110,18 @@ class HomeActivity : TvActivity() {
         io.execute { val wrong = SoundOutput.silentOverHdmi(Box.soundOutput()); main.post { soundWrong = wrong; drawNote() } }
     }
     private var panel: ControlPanel? = null
+
+    // the grid's measures, in points of the 1920-wide screen: six apps to a row, or five large ones (Settings > App size)
+    private var cols = Dock.SIZE
+    private var iconW = 0f
+    private var iconH = 0f
+    private var rowTop = 0f
+    private fun measures() {
+        cols = if (prefs.largeTiles) Dock.SIZE_LARGE else Dock.SIZE
+        iconW = (1920f - 2 * SIDE - (cols - 1) * GAP) / cols
+        iconH = iconW * 0.6f
+        rowTop = ROW_BOTTOM - iconH
+    }
 
     private var apps: List<AppEntry> = emptyList()
     private val tiles = ArrayList<AppTile>()
@@ -130,9 +158,13 @@ class HomeActivity : TvActivity() {
         DiagSender.start(applicationContext) { link.config()?.let { c -> c.server?.let { it to c.session } } }
         DiagSender.screen = "home"
         u = resources.displayMetrics.widthPixels / 1920f
-        images = HomeImages({ url -> allowed(url) }, resources.displayMetrics.widthPixels.coerceAtMost(MAX_ART_W))
+        images = HomeImages({ url -> allowed(url) }, resources.displayMetrics.widthPixels.coerceAtMost(MAX_ART_W), java.io.File(cacheDir, "art"))
+        measures()
         build()
         setContentView(root)
+        // the apps and the shelf as they were last time, on the first frame; both are read again right after (onResume)
+        if (Demo.apps(this) == null) prefs.known.takeIf { it.isNotEmpty() }?.let { installed = it; apps = arranged(); buildTiles(); paint() }
+        net.execute { savedShelf() }
         clicks = Clicks(this)
         // one soft tick per focus move anywhere on Home (tiles, buttons, Control Center, menus)
         Demo.watchFocus(this, root)
@@ -152,6 +184,7 @@ class HomeActivity : TvActivity() {
         main.post(soundCheck)
         main.postDelayed(soundCheck, 20_000)
         loadApps()
+        shelfTry = 0
         loadShelf()
         main.removeCallbacks(advance)
         main.postDelayed(advance, ADVANCE_MS)
@@ -177,6 +210,7 @@ class HomeActivity : TvActivity() {
         HomeUpdate.unlisten(updateSeen)
         main.removeCallbacks(soundCheck)
         main.removeCallbacks(advance)
+        main.removeCallbacks(shelfAgain)
         endMove()
         super.onPause()
     }
@@ -190,7 +224,7 @@ class HomeActivity : TvActivity() {
         try { unregisterReceiver(wake) } catch (_: Exception) { }
         clicks?.release()
         images?.close()
-        io.shutdownNow()
+        for (e in listOf(io, net, clips, painters)) e.shutdownNow()
         super.onDestroy()
     }
 
@@ -223,7 +257,7 @@ class HomeActivity : TvActivity() {
         fun lock(v: android.view.ViewGroup?, on: Boolean) {
             v?.descendantFocusability = if (on) android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS else android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
         }
-        lock(grid, t != null); lock(shelfBox, t != null)
+        lock(grid, t != null); lock(shelfBox, t != null || !fullShelf)
         for (l in listOf(who, tileMenu, switcher, folder, settings, panel?.view)) lock(l, l !== t)
     }
 
@@ -265,7 +299,7 @@ class HomeActivity : TvActivity() {
             KeyEvent.KEYCODE_DPAD_UP -> Dock.Dir.UP
             else -> Dock.Dir.DOWN
         }
-        val to = Dock.neighbour(i, dir, tiles.size)
+        val to = Dock.neighbour(i, dir, tiles.size, cols)
         when {
             to == Dock.SHELF -> if (items.isNotEmpty()) { enterFullShelf(); primary.requestFocus() }
             to != i -> tiles[to].requestFocus()
@@ -301,20 +335,43 @@ class HomeActivity : TvActivity() {
         artBox.addView(artA, FrameLayout.LayoutParams(-1, -1))
         artBox.addView(artB, FrameLayout.LayoutParams(-1, -1))
         root.addView(artBox, FrameLayout.LayoutParams(-1, -1))
-        // scrims: a soft dark from the left (for the shelf text) and from the bottom (for the app row)
+        // the bottom a little darker, so the glass bar stands out on bright artwork
         root.addView(View(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xB3000000.toInt(), 0x4D000000, 0x00000000))
-        }, FrameLayout.LayoutParams(pti(1150f), -1))
-        root.addView(View(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xCC000000.toInt(), 0x59000000, 0x00000000))
-        }, FrameLayout.LayoutParams(-1, pti(620f), Gravity.BOTTOM))
-        dim = View(this).apply { setBackgroundColor(0xFF000000.toInt()); alpha = 0f }
-        root.addView(dim, FrameLayout.LayoutParams(-1, -1))
+            background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0x66000000, 0x1F000000, 0x00000000))
+        }, FrameLayout.LayoutParams(-1, pti(520f), Gravity.BOTTOM))
+        // behind the full-screen shelf's text only: at rest the picture stays as it is
+        shade = View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xB3000000.toInt(), 0x59000000, 0x00000000))
+            alpha = 0f
+        }
+        root.addView(shade, FrameLayout.LayoutParams(pti(1250f), -1))
+        wallArt = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_XY }
+        wall = object : FrameLayout(this) { override fun hasOverlappingRendering() = false }.apply { alpha = 0f; visibility = View.INVISIBLE; setBackgroundColor(0xFF05070C.toInt()) }
+        wall.addView(wallArt, FrameLayout.LayoutParams(-1, -1))
+        // dark mode's fall-off: the picture's colours at the top, a near-black that keeps a trace of them from about 60 % down
+        wall.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x40000000, 0x73000000, 0xCC000000.toInt(), 0xE0000000.toInt(), 0xE0000000.toInt()))
+        }, FrameLayout.LayoutParams(-1, -1))
+        root.addView(wall, FrameLayout.LayoutParams(-1, -1))
 
-        // the Top Shelf text: caption, logo (or title), facts, badges, buttons, page dots
-        shelfBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+        // the shelf at rest: the title's logo at the top left, nothing else
+        logoBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; alpha = 0f }
+        logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true; maxHeight = pti(150f); maxWidth = pti(560f) }
+        logoTitle = text(57f, 0xFFFFFFFF.toInt(), display()).apply { maxLines = 2; maxWidth = pti(900f); setShadowLayer(pt(14f), 0f, pt(2f), 0x80000000.toInt()) }
+        logoNote = text(27f, 0xD9FFFFFF.toInt()).apply { maxWidth = pti(760f); visibility = View.GONE; setLineSpacing(pt(6f), 1f); setShadowLayer(pt(10f), 0f, pt(2f), 0x80000000.toInt()) }
+        logoBox.addView(logo, LinearLayout.LayoutParams(-2, -2))
+        logoBox.addView(logoTitle, LinearLayout.LayoutParams(-2, -2))
+        logoBox.addView(logoNote, LinearLayout.LayoutParams(-2, -2).apply { topMargin = pti(18f) })
+        root.addView(logoBox, FrameLayout.LayoutParams(-2, -2).apply { leftMargin = pti(SIDE); topMargin = pti(78f) })
+        hint = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; alpha = 0f }
+        hint.addView(ImageView(this).apply { setImageResource(R.drawable.g_chevron); rotation = -90f; imageTintList = android.content.res.ColorStateList.valueOf(0xB3FFFFFF.toInt()) }, LinearLayout.LayoutParams(pti(24f), pti(24f)))
+        hint.addView(text(21f, 0xB3FFFFFF.toInt()).apply { text = "Press up for full screen"; setShadowLayer(pt(6f), 0f, pt(1f), 0x80000000.toInt()) }, LinearLayout.LayoutParams(-2, -2))
+        root.addView(hint, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+
+        // the shelf full screen: caption, logo (or title), facts, badges, buttons, page dots
+        shelfBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; alpha = 0f; visibility = View.INVISIBLE }
         caption = text(25f, 0xB3FFFFFF.toInt())
-        logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true; maxHeight = pti(170f); maxWidth = pti(640f) }
+        shelfLogo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true; maxHeight = pti(190f); maxWidth = pti(700f) }
         title = text(76f, 0xFFFFFFFF.toInt(), display()).apply { maxLines = 2; maxWidth = pti(900f) }
         meta = text(27f, 0xD9FFFFFF.toInt())
         badges = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -325,15 +382,15 @@ class HomeActivity : TvActivity() {
         buttons.addView(secondary, LinearLayout.LayoutParams(-2, pti(66f)).apply { leftMargin = pti(24f) })
         dots = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         shelfBox.addView(caption, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = pti(16f) })
-        shelfBox.addView(logo, LinearLayout.LayoutParams(-2, -2))
+        shelfBox.addView(shelfLogo, LinearLayout.LayoutParams(-2, -2))
         shelfBox.addView(title, LinearLayout.LayoutParams(-2, -2))
         shelfBox.addView(meta, LinearLayout.LayoutParams(-2, -2).apply { topMargin = pti(22f) })
         shelfBox.addView(badges, LinearLayout.LayoutParams(-2, -2).apply { topMargin = pti(14f) })
         shelfBox.addView(buttons, LinearLayout.LayoutParams(-2, -2).apply { topMargin = pti(30f) })
-        shelfBox.addView(dots, LinearLayout.LayoutParams(-2, -2).apply { topMargin = pti(26f) })
-        root.addView(shelfBox, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply {
-            leftMargin = pti(80f); bottomMargin = pti(1080f - ROW_TOP + 56f)
-        })
+        root.addView(shelfBox, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { leftMargin = pti(SIDE); bottomMargin = pti(110f) })
+        // page dots: centred at the bottom of the screen
+        dots.alpha = 0f
+        root.addView(dots, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = pti(48f) })
 
         primary.id = View.generateViewId()
         secondary.id = View.generateViewId()
@@ -343,11 +400,12 @@ class HomeActivity : TvActivity() {
         // the app grid; its first row sits on the glass shelf
         // fades as separate pieces: nothing in it overlaps, and a full-size layer per frame at 4K is what made it stutter
         grid = object : FrameLayout(this) { override fun hasOverlappingRendering() = false }.apply { clipChildren = false; clipToPadding = false }
-        dockGlass = GlassView(this, backdrop, pt(44f))
-        grid.addView(dockGlass, FrameLayout.LayoutParams(pti(1820f), pti(ICON_H + 64f)).apply { leftMargin = pti(50f); topMargin = pti(-32f) })
-        root.addView(grid, FrameLayout.LayoutParams(-1, pti(ICON_H + ROW_GAP)).apply { topMargin = pti(ROW_TOP) })
+        dockGlass = GlassView(this, backdrop, pt(59f))
+        grid.addView(dockGlass, FrameLayout.LayoutParams(1, 1))
+        root.addView(grid, FrameLayout.LayoutParams(-1, 1))
+        placeGrid()
         root.clipChildren = false
-        label = text(27f, 0xFFFFFFFF.toInt()).apply { alpha = 0f; setShadowLayer(pt(8f), 0f, pt(2f), 0x99000000.toInt()) }
+        label = text(25f, 0xFFFFFFFF.toInt()).apply { alpha = 0f; setShadowLayer(pt(8f), 0f, pt(2f), 0x99000000.toInt()) }
         grid.addView(label, FrameLayout.LayoutParams(-2, -2))
         // a quiet note when evsiu Home has an update waiting (HomeUpdate.kt); the Control Center installs it
         updateNote = text(23f, 0xFFFFFFFF.toInt()).apply {
@@ -356,8 +414,41 @@ class HomeActivity : TvActivity() {
             background = GradientDrawable().apply { cornerRadius = pt(24f); setColor(0x40FFFFFF); setStroke(maxOf(1, pti(1.5f)), 0x4DFFFFFF) }
             alpha = 0f
         }
-        root.addView(updateNote, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = pti(50f); rightMargin = pti(80f) })
+        root.addView(updateNote, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = pti(136f); rightMargin = pti(BAR_SIDE) })
+        status = StatusPill(this, backdrop, u)
+        root.addView(status, FrameLayout.LayoutParams(-2, pti(60f), Gravity.TOP or Gravity.END).apply { topMargin = pti(54f); rightMargin = pti(BAR_SIDE) })
         showShelfText(null)
+    }
+
+    /** the bar's and the grid's places for the current app size */
+    private fun placeGrid() {
+        dockGlass.layoutParams = FrameLayout.LayoutParams(pti(1920f - 2 * BAR_SIDE), pti(iconH + 2 * BAR_PAD)).apply { leftMargin = pti(BAR_SIDE); topMargin = pti(-BAR_PAD) }
+        grid.layoutParams = FrameLayout.LayoutParams(-1, pti(((apps.size + cols - 1) / cols).coerceAtLeast(1) * (iconH + ROW_GAP))).apply { topMargin = pti(rowTop) }
+        (hint.layoutParams as FrameLayout.LayoutParams).topMargin = pti(rowTop - BAR_PAD - 62f)
+        hint.requestLayout()
+    }
+
+    /** Settings > App size changed: the same screen with the other tiles */
+    private fun resized() {
+        measures()
+        placeGrid()
+        row = 0
+        grid.translationY = 0f
+        buildTiles()
+        paint()
+        chrome()
+    }
+
+    /** which of the pieces around the apps show right now */
+    private fun chrome(ms: Long = 260) {
+        fun to(v: View, on: Boolean) { v.animate().alpha(if (on) 1f else 0f).setDuration(ms).start() }
+        val rest = row == 0 && !fullShelf
+        val shelf = rest && showingEvsiu()
+        to(logoBox, shelf)
+        to(hint, shelf && items.isNotEmpty() && !dockAway && panel == null)
+        to(status, rest && !dockAway && panel == null)
+        to(shade, fullShelf)
+        to(dots, fullShelf && items.size > 1)
     }
 
     private fun pill(t: String) = text(29f, 0xFFFFFFFF.toInt()).apply {
@@ -383,38 +474,64 @@ class HomeActivity : TvActivity() {
 
     @Volatile private var appsLoading = false
 
-    /** the installed apps and their banners, read off the main thread (a box with many apps took long enough to freeze the screen) */
+    /** the installed apps, read off the main thread; the tiles stand at once and their pictures come up as each is ready ([paint]) */
     private fun loadApps() {
         if (appsLoading) return
         appsLoading = true
         io.execute {
-            val t0 = android.os.SystemClock.uptimeMillis()
-            val list = try { readApps() } catch (e: Exception) { DiagSender.send(com.evsiu.home.core.Diag.KIND_NOTE, mapOf("where" to "loadApps", "error" to e.toString())); null }
-            // folders: their apps' own art (for the open folder), and a 2 x 2 of the first four as the folder's tile
-            val folders = Folders.parse(prefs.folders)
-            val inst = installed
-            val w = pti(ICON_W); val h = pti(ICON_H)
-            fun one(a: AppEntry): TileArt? = try { tileArt[a.pkg] ?: TileArt.make(this, a.pkg, a.label, w, h) } catch (e: Exception) {
-                DiagSender.send(com.evsiu.home.core.Diag.KIND_NOTE, mapOf("where" to "tileArt", "pkg" to a.pkg, "error" to e.toString())); null
-            } catch (_: OutOfMemoryError) { null }
-            val art = HashMap<String, TileArt>()
-            if (list != null) {
-                for (a in folders.flatMap { Folders.contents(it, inst) }) one(a)?.let { art[a.pkg] = it }
-                for (a in list) {
-                    if (Folders.isFolder(a.pkg)) {
-                        val f = folders.firstOrNull { Folders.PREFIX + it.id == a.pkg }
-                        art[a.pkg] = TileArt.folder(f?.let { Folders.contents(it, inst) }.orEmpty().mapNotNull { art[it.pkg] }, w, h)
-                    } else one(a)?.let { art[a.pkg] = it }
-                }
-            }
-            val ms = android.os.SystemClock.uptimeMillis() - t0
+            val t0 = SystemClock.uptimeMillis()
+            val found = try { readApps() } catch (e: Exception) { DiagSender.send(com.evsiu.home.core.Diag.KIND_NOTE, mapOf("where" to "loadApps", "error" to e.toString())); null }
+            val ms = SystemClock.uptimeMillis() - t0
             main.post {
                 appsLoading = false
-                if (isFinishing || list == null) return@post
-                if (ms > 1500) DiagSender.send(com.evsiu.home.core.Diag.KIND_NOTE, mapOf("where" to "loadApps", "ms" to ms, "apps" to list.size))
-                if (list == apps && tiles.isNotEmpty()) { tileArt = art; return@post }
-                apps = list
-                buildTiles(art)
+                if (isFinishing || found == null) return@post
+                if (ms > 1500) DiagSender.send(com.evsiu.home.core.Diag.KIND_NOTE, mapOf("where" to "loadApps", "ms" to ms, "apps" to found.size))
+                installed = found
+                if (Demo.apps(this) == null && prefs.known != found) prefs.known = found
+                // once, on a box nobody has arranged yet: its helper apps start out in one folder
+                if (!prefs.tidied) {
+                    prefs.tidied = true
+                    if (prefs.order.isEmpty() && prefs.folders == null) Folders.starter(found).takeIf { it.isNotEmpty() }?.let { prefs.folders = Folders.encode(it) }
+                }
+                val list = arranged()
+                if (list != apps || tiles.isEmpty()) { apps = list; buildTiles() }
+                paint()
+            }
+        }
+    }
+
+    /** the grid's entries: folders made, in the person's order, without the hidden ones */
+    private fun arranged(): List<AppEntry> = Dock.arrange(Folders.grid(installed, Folders.parse(prefs.folders)), prefs.order, prefs.hidden)
+
+    /** what each finished picture was made from: only a tile whose app, size or look changed is drawn again */
+    private val painted = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** draws the tiles that have no (or an old) picture, first row first, off the main thread */
+    private fun paint() {
+        val inst = installed
+        val folders = Folders.parse(prefs.folders)
+        val glyphs = TileLooks.assign(inst)
+        val w = pti(iconW); val h = pti(iconH)
+        fun one(a: AppEntry): TileArt? {
+            val sig = "${glyphs[a.pkg]} ${TileCache.name(this, a.pkg, w, h)}"
+            tileArt[a.pkg]?.let { if (painted[a.pkg] == sig) return it }
+            return try { TileArt.make(this, a.pkg, a.label, glyphs[a.pkg], w, h).also { tileArt[a.pkg] = it; painted[a.pkg] = sig } } catch (e: Exception) {
+                DiagSender.send(com.evsiu.home.core.Diag.KIND_NOTE, mapOf("where" to "tileArt", "pkg" to a.pkg, "error" to e.toString())); null
+            } catch (_: OutOfMemoryError) { null }
+        }
+        for (a in apps) painters.execute {
+            val had = tileArt[a.pkg]
+            val now = if (Folders.isFolder(a.pkg)) {
+                val inside = folders.firstOrNull { Folders.PREFIX + it.id == a.pkg }?.let { Folders.contents(it, inst) }.orEmpty()
+                val kids = inside.mapNotNull { one(it) }
+                val sig = "$w " + inside.joinToString { painted[it.pkg].orEmpty() }
+                if (had != null && painted[a.pkg] == sig) had
+                else try { TileArt.folder(kids, w, h).also { tileArt[a.pkg] = it; painted[a.pkg] = sig } } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+            } else one(a)
+            if (now != null && now !== had) main.post {
+                if (isFinishing) return@post
+                tiles.firstOrNull { it.app.pkg == a.pkg }?.setArt(now, fade = had == null)
+                if (focusedApp?.pkg == a.pkg || (isEvsiu(a.pkg) && items.isEmpty() && showingEvsiu())) { main.removeCallbacks(appArt); main.post(appArt) }
             }
         }
     }
@@ -422,13 +539,13 @@ class HomeActivity : TvActivity() {
     private fun readApps(): List<AppEntry> {
         val pm = packageManager
         val found = LinkedHashMap<String, AppEntry>()
-        Demo.apps(this)?.let { demo -> installed = demo; return Dock.arrange(Folders.grid(demo, Folders.parse(prefs.folders)), prefs.order, prefs.hidden) }
+        Demo.apps(this)?.let { return it }
         for (cat in listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)) {
             val q = Intent(Intent.ACTION_MAIN).addCategory(cat)
             val list = try { pm.queryIntentActivities(q, 0) } catch (_: Exception) { emptyList() }
             for (ri in list) {
                 val pkg = ri.activityInfo?.packageName ?: continue
-                if (found.containsKey(pkg)) continue
+                if (pkg == packageName || found.containsKey(pkg)) continue
                 found[pkg] = AppEntry(pkg, ri.loadLabel(pm).toString())
             }
         }
@@ -436,19 +553,17 @@ class HomeActivity : TvActivity() {
         val homes = try { pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0) } catch (_: Exception) { emptyList() }
         for (ri in homes) {
             val pkg = ri.activityInfo?.packageName ?: continue
-            if (isEvsiu(pkg) || pkg == packageName || found.containsKey(pkg) || pkg == "com.android.settings" || pkg == "com.android.tv.settings") continue
-            found[pkg] = AppEntry(pkg, ri.loadLabel(pm).toString())
+            if (isEvsiu(pkg) || pkg == packageName || found.containsKey(pkg) || pkg in Dock.SETTINGS) continue
+            found[pkg] = AppEntry(pkg, Dock.homeLabel(pkg, ri.loadLabel(pm).toString()))
         }
-        installed = found.values.toList()
-        return Dock.arrange(Folders.grid(installed, Folders.parse(prefs.folders)), prefs.order, prefs.hidden)
+        return found.values.toList()
     }
 
-    @Volatile private var tileArt: Map<String, TileArt> = emptyMap()
-    /** every launchable app on the box, folders or not (readApps, io thread) */
+    private val tileArt = java.util.concurrent.ConcurrentHashMap<String, TileArt>()
+    /** every launchable app on the box, folders or not (readApps) */
     @Volatile private var installed: List<AppEntry> = emptyList()
 
-    private fun buildTiles(art: Map<String, TileArt>) {
-        tileArt = art
+    private fun buildTiles() {
         val had = (currentFocus as? AppTile)?.app?.pkg ?: tiles.getOrNull(lastFocusIndex)?.app?.pkg
         val onHome = top() == null && !fullShelf
         val at = lastFocusIndex
@@ -458,14 +573,14 @@ class HomeActivity : TvActivity() {
         tiles.forEach { grid.removeView(it) }
         tiles.clear()
         for ((i, a) in apps.withIndex()) {
-            val t = AppTile(this, a, art[a.pkg], pt(22f))
+            val t = AppTile(this, a, tileArt[a.pkg], pt(iconW * 0.075f))
             t.setOnClickListener { if (moving == t) endMove() else if (moving == null) launch(a) }
             t.setOnLongClickListener { openTileMenu(t); true }
             t.onFocusChangeListener = View.OnFocusChangeListener { v, has -> tileFocus(v as AppTile, has) }
             grid.addView(t, cell(i))
             tiles += t
         }
-        grid.layoutParams = grid.layoutParams.apply { height = pti(((apps.size + Dock.SIZE - 1) / Dock.SIZE).coerceAtLeast(1) * (ICON_H + ROW_GAP)) }
+        placeGrid()
         label.bringToFront()
         // its tile went (into a folder, hidden): the one that took its place
         lastFocusIndex = tiles.indexOfFirst { it.app.pkg == had }.takeIf { it >= 0 } ?: at.coerceIn(0, (tiles.size - 1).coerceAtLeast(0))
@@ -473,10 +588,10 @@ class HomeActivity : TvActivity() {
         if (onHome) tiles.getOrNull(lastFocusIndex)?.requestFocus()
     }
 
-    private fun cellX(i: Int) = pti(80f + (i % Dock.SIZE) * (ICON_W + GAP))
-    private fun cellY(i: Int) = pti((i / Dock.SIZE) * (ICON_H + ROW_GAP))
-    /** cell [i] of the grid (5 per row), as a real layout place: focus search, touch and shadows all agree on where the tile is */
-    private fun cell(i: Int) = FrameLayout.LayoutParams(pti(ICON_W), pti(ICON_H)).apply { leftMargin = cellX(i); topMargin = cellY(i) }
+    private fun cellX(i: Int) = pti(SIDE + (i % cols) * (iconW + GAP))
+    private fun cellY(i: Int) = pti((i / cols) * (iconH + ROW_GAP))
+    /** cell [i] of the grid, as a real layout place: focus search, touch and shadows all agree on where the tile is */
+    private fun cell(i: Int) = FrameLayout.LayoutParams(pti(iconW), pti(iconH)).apply { leftMargin = cellX(i); topMargin = cellY(i) }
 
     /** after a move: every tile takes its new cell and slides there from the old one */
     private fun place() {
@@ -503,41 +618,44 @@ class HomeActivity : TvActivity() {
         lastFocusIndex = i
         t.focusChanged(true, dir)
         if (fullShelf) leaveFullShelf()
-        val r = i / Dock.SIZE
+        val r = i / cols
         if (r != row) scrollTo(r)
         name(t, i)
-        if (focusedApp?.pkg != t.app.pkg) {
+        // the picture behind belongs to the bar's apps; in the rows below it stays the one they were opened from
+        if (r == 0 && focusedApp?.pkg != t.app.pkg) {
             focusedApp = t.app
             if (isEvsiu(t.app.pkg)) show(index.coerceAtMost((items.size - 1).coerceAtLeast(0)), 500) else showApp(t)
         }
     }
 
-    /** the name under the focused tile only */
+    /** the name under the focused tile; the apps on the glass bar show none */
     private fun name(t: AppTile, i: Int) {
+        if (i < cols) { label.animate().alpha(0f).setDuration(120).start(); return }
         label.text = t.app.label
         label.measure(0, 0)
-        label.translationX = cellX(i) + (pti(ICON_W) - label.measuredWidth) / 2f
-        // clear of the grown tile, and in the first row of the glass shelf it stands on
-        label.translationY = cellY(i) + pt(ICON_H + if (i < Dock.SIZE) 46f else 30f)
+        label.translationX = cellX(i) + (pti(iconW) - label.measuredWidth) / 2f
+        label.translationY = cellY(i) + pt(iconH * (1f + (TileArt.GROW - 1f) / 2) + 18f) // clear of the grown tile
         label.animate().alpha(1f).setDuration(180).start()
     }
 
+    /** row [r] has the remote: the bar rests at the bottom for the first, and rides up with the grid for the others */
     private fun scrollTo(r: Int) {
         row = r
         if (r > 0) cancelTrailer()
-        // three rows fit: near the end the last ones stay where they are instead of leaving the screen empty
-        val rows = (tiles.size + Dock.SIZE - 1) / Dock.SIZE
-        val head = if (r == 0) 0 else r.coerceAtMost((rows - 3).coerceAtLeast(1))
-        val shift = -pt(head * (ICON_H + ROW_GAP)) - (if (r > 0) pt(ROW_TOP - GRID_TOP) else 0f)
-        grid.animate().translationY(shift).setDuration(380).setInterpolator(spring).start()
-        shelfBox.animate().alpha(if (r == 0) 1f else 0f).setDuration(260).start()
-        dim.animate().alpha(if (r == 0) 0f else 0.55f).setDuration(380).start()
-        dockGlass.animate().alpha(if (r == 0) 1f else 0f).setDuration(260).start()
+        val rows = (tiles.size + cols - 1) / cols
+        val fit = ((1080f - GRID_TOP) / (iconH + ROW_GAP)).toInt() // whole rows on the scrolled screen
+        val head = (r - 1).coerceIn(0, (rows - fit).coerceAtLeast(0)) // the row above the focused one stays in sight
+        val shift = if (r == 0) 0f else -pt(rowTop - GRID_TOP + head * (iconH + ROW_GAP))
+        grid.animate().translationY(shift).setDuration(420).setInterpolator(spring).start()
+        dockGlass.through(if (r == 0) 1f else 0f, 420)
+        wall.visibility = View.VISIBLE
+        wall.animate().alpha(if (r == 0) 0f else 1f).setDuration(420).withEndAction { if (row == 0) wall.visibility = View.INVISIBLE }.start()
+        chrome()
     }
 
     private fun launch(a: AppEntry) {
         if (Folders.isFolder(a.pkg)) { openFolder(a); return }
-        if (a.pkg == "com.android.tv.settings" || a.pkg == "com.android.settings") { openSettings(); return } // our own page; the box's is its last row
+        if (a.pkg in Dock.SETTINGS) { openSettings(); return } // our own page; the box's is its last row
         // a Who's watching pick evsiu Media hasn't had yet goes with this launch (it signs that profile in, then shows Home)
         prefs.recents = Dock.recent(prefs.recents, a.pkg)
         if (isEvsiu(a.pkg)) prefs.pendingWho?.let { pick ->
@@ -545,8 +663,10 @@ class HomeActivity : TvActivity() {
             if (media.open(WhoIsWatching.wrap(null, pick)!!)) { prefs.pendingWho = null; return }
         }
         val pm = packageManager
-        val i = pm.getLeanbackLaunchIntentForPackage(a.pkg) ?: pm.getLaunchIntentForPackage(a.pkg)
-            ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(a.pkg).takeIf { it.resolveActivity(pm) != null }
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(a.pkg)
+        val i = home.takeIf { a.label == Dock.ZIDOO_HOME && it.resolveActivity(pm) != null } // the box's own home screen, not a settings page of its package
+            ?: pm.getLeanbackLaunchIntentForPackage(a.pkg) ?: pm.getLaunchIntentForPackage(a.pkg)
+            ?: home.takeIf { it.resolveActivity(pm) != null }
             ?: return
         cancelTrailer()
         try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
@@ -580,7 +700,7 @@ class HomeActivity : TvActivity() {
         tiles.removeAt(from); tiles.add(to, t)
         lastFocusIndex = to
         place()
-        val r = to / Dock.SIZE
+        val r = to / cols
         if (r != row) scrollTo(r)
         label.animate().alpha(0f).setDuration(120).start()
         return true
@@ -596,32 +716,84 @@ class HomeActivity : TvActivity() {
         return url.startsWith("$s/")
     }
 
+    /** how the shelf is doing when it has nothing to show */
+    private enum class Lack { NONE, SIGNED_OUT, UNREACHABLE }
+    private var lack = Lack.NONE
+    private var shelfTry = 0
+    private val shelfAgain = Runnable { loadShelf() }
+    private val shelfFile by lazy { java.io.File(filesDir, "shelf") }
+
+    /** the shelf as it was last time (net thread): there at once, also while the network is still coming up after a power-on */
+    private fun savedShelf() {
+        val text = try { shelfFile.takeIf { it.exists() }?.readText() } catch (_: Exception) { null } ?: return
+        val (from, list) = Shelf.unpack(text) ?: return
+        if (server == null) server = from
+        main.post { if (!isFinishing && items.isEmpty() && lack != Lack.SIGNED_OUT) take(list) }
+    }
+
+    private fun take(list: List<ShelfItem>) {
+        val keep = items.getOrNull(index)?.id
+        items = list
+        index = list.indexOfFirst { it.id == keep }.coerceAtLeast(0)
+        list.take(3).forEach { images?.loadArt(it.backdrop) { } } // warm the next pictures
+        if (showingEvsiu()) show(index, 500)
+        chrome()
+    }
+
     private fun loadShelf() {
-        io.execute {
-            // evsiu Media's server and signed-in profile (MediaLink); nothing to show until it has been set up
+        main.removeCallbacks(shelfAgain)
+        net.execute {
+            // evsiu Media's server and signed-in profile (MediaLink)
             val cfg = media.config()
-            val server = cfg?.server ?: return@execute
-            this.server = server
-            main.post { if (!isFinishing) HomeUpdate.check(this, server, force = false) } // at most every ~6 h
-            val session = cfg.session
-            val list = try {
-                val c = URL("$server/api/home").openConnection() as HttpURLConnection
-                c.connectTimeout = 6000; c.readTimeout = 12000
-                c.setRequestProperty("Accept", "application/json")
-                if (session != null) c.setRequestProperty("x-evsiu-session", session)
+            val at = cfg?.server
+            var list: List<ShelfItem>? = null
+            var why = if (cfg != null && at == null) Lack.SIGNED_OUT else Lack.UNREACHABLE
+            if (at != null) {
+                server = at
+                main.post { if (!isFinishing) HomeUpdate.check(this, at, force = false) } // at most every ~6 h
                 try {
-                    if (c.responseCode != 200) null else Shelf.parse(c.inputStream.bufferedReader().use { it.readText() }, server)
-                } finally { c.disconnect() }
-            } catch (_: Exception) { null }
-            if (list != null) main.post {
+                    val c = URL("$at/api/home").openConnection() as HttpURLConnection
+                    c.connectTimeout = 6000; c.readTimeout = 12000
+                    c.setRequestProperty("Accept", "application/json")
+                    cfg.session?.let { c.setRequestProperty("x-evsiu-session", it) }
+                    try {
+                        when (c.responseCode) {
+                            200 -> list = Shelf.parse(c.inputStream.bufferedReader().use { it.readText() }, at)
+                            401, 403 -> why = Lack.SIGNED_OUT
+                        }
+                    } finally { c.disconnect() }
+                } catch (_: Exception) { }
+            }
+            val got = list
+            try {
+                if (got != null) shelfFile.writeText(Shelf.pack(at!!, got)) else if (why == Lack.SIGNED_OUT) shelfFile.delete()
+            } catch (_: Exception) { }
+            if (got != null && at != null) profile(at, cfg?.session)
+            main.post {
                 if (isFinishing) return@post
-                val keep = items.getOrNull(index)?.id
-                items = list
-                index = list.indexOfFirst { it.id == keep }.coerceAtLeast(0)
-                list.take(3).forEach { images?.loadArt(it.backdrop) { } } // warm the next pictures
-                if (showingEvsiu()) show(index, 500)
+                if (got != null) { lack = Lack.NONE; shelfTry = 0; take(got); return@post }
+                lack = why
+                if (why == Lack.SIGNED_OUT && items.isNotEmpty()) items = emptyList()
+                // the network after a power-on, or a server restart: again soon, then once a minute while Home is on screen
+                val wait = RETRY_S[shelfTry.coerceAtMost(RETRY_S.size - 1)] * 1000L
+                shelfTry++
+                if (hasWindowFocus() || shelfTry < RETRY_S.size) main.postDelayed(shelfAgain, wait)
+                if (items.isEmpty() && showingEvsiu()) show(0, 500)
             }
         }
+    }
+
+    /** who is watching, for the capsule at the top right (net thread) */
+    private fun profile(at: String, session: String?) {
+        val people = try {
+            val c = URL(at + WhoIsWatching.PATH).openConnection() as HttpURLConnection
+            c.connectTimeout = 5000; c.readTimeout = 8000
+            session?.let { c.setRequestProperty("x-evsiu-session", it) }
+            try { if (c.responseCode == 200) WhoIsWatching.parse(c.inputStream.bufferedReader().use { it.readText() }, at) else return } finally { c.disconnect() }
+        } catch (_: Exception) { return }
+        val id = prefs.pendingWho ?: prefs.lastWho
+        val p = people.firstOrNull { it.id == id } ?: people.singleOrNull()
+        main.post { if (!isFinishing) status.person(p, images) }
     }
 
     /** shows shelf item [i]: the art cross-fades, the glass follows, the text changes */
@@ -629,7 +801,14 @@ class HomeActivity : TvActivity() {
         val it = items.getOrNull(i)
         index = i
         cancelTrailer()
-        if (it == null) { showShelfText(null); return }
+        if (it == null) {
+            // nothing to show yet, signed out, or no answer: evsiu Media's own colours and a line that says why, never a black screen
+            showShelfText(null)
+            main.removeCallbacks(appArt)
+            main.post(appArt)
+            chrome()
+            return
+        }
         scheduleTrailer(it)
         showShelfText(it)
         main.removeCallbacks(appArt)
@@ -639,7 +818,7 @@ class HomeActivity : TvActivity() {
 
     private fun showApp(t: AppTile) {
         cancelTrailer()
-        showShelfText(null)
+        chrome()
         // the picture behind waits until the remote rests: running along a row changes only the tiles
         main.removeCallbacks(appArt)
         main.postDelayed(appArt, APP_ART_MS)
@@ -647,8 +826,8 @@ class HomeActivity : TvActivity() {
 
     /** the focused app's own colours as a big soft picture (tvOS shows the app's shelf) */
     private val appArt = Runnable {
-        val a = focusedApp ?: return@Runnable
-        if (!isEvsiu(a.pkg)) tileArt[a.pkg]?.frost.let { setArt(it?.picture, it, 450) }
+        val a = focusedApp ?: apps.firstOrNull { isEvsiu(it.pkg) } ?: return@Runnable
+        if (!isEvsiu(a.pkg) || items.isEmpty()) tileArt[a.pkg]?.frost?.let { setArt(it.picture, it, 450) }
     }
 
     private var artFading = false
@@ -658,6 +837,7 @@ class HomeActivity : TvActivity() {
     private fun setArt(b: Bitmap?, frost: Frost?, fadeMs: Long) {
         if (artFading) { artNext = Triple(b, frost, fadeMs); return }
         backdrop.set(frost, fadeMs)
+        wallArt.setImageBitmap(frost?.wall)
         val toB = artFront
         val into = if (toB) artB else artA
         val outOf = if (toB) artA else artB
@@ -677,20 +857,26 @@ class HomeActivity : TvActivity() {
     }
 
     private fun showShelfText(it: ShelfItem?) {
-        if (it == null) {
-            shelfBox.visibility = View.INVISIBLE
-            return
+        logo.setImageDrawable(null); logo.visibility = View.GONE
+        shelfLogo.setImageDrawable(null); shelfLogo.visibility = View.GONE
+        val note = if (it != null) null else when (lack) {
+            Lack.NONE -> null
+            Lack.SIGNED_OUT -> "Open evsiu Media and sign in to see your films and shows here."
+            Lack.UNREACHABLE -> "Your films and shows can't be reached right now. They come back here on their own."
         }
-        shelfBox.visibility = View.VISIBLE
+        logoNote.text = note
+        logoNote.visibility = if (note == null) View.GONE else View.VISIBLE
+        logoTitle.text = it?.title ?: if (note != null) "evsiu Media" else ""
+        logoTitle.visibility = View.VISIBLE
+        if (it == null) return
         caption.text = it.caption
         title.text = it.title
         title.visibility = View.VISIBLE
-        logo.visibility = View.GONE
-        logo.setImageDrawable(null)
         it.logo?.let { url ->
             images?.load(url) { b ->
                 if (b != null && items.getOrNull(index) == it) {
-                    logo.setImageBitmap(b); logo.visibility = View.VISIBLE; title.visibility = View.GONE
+                    logo.setImageBitmap(b); logo.visibility = View.VISIBLE; logoTitle.visibility = View.GONE
+                    shelfLogo.setImageBitmap(b); shelfLogo.visibility = View.VISIBLE; title.visibility = View.GONE
                 }
             }
         }
@@ -725,13 +911,19 @@ class HomeActivity : TvActivity() {
             show(index, 400)
         }
         grid.animate().translationY(pt(420f)).alpha(0f).setDuration(420).setInterpolator(spring).start()
-        shelfBox.animate().translationY(pt(1080f - ROW_TOP - 40f)).setDuration(420).setInterpolator(spring).start()
+        shelfBox.visibility = View.VISIBLE
+        shelfBox.translationY = pt(70f)
+        shelfBox.animate().alpha(1f).translationY(0f).setDuration(420).setInterpolator(spring).withEndAction(null).start()
+        locks()
+        chrome()
     }
 
     private fun leaveFullShelf() {
         fullShelf = false
         grid.animate().translationY(0f).alpha(1f).setDuration(380).setInterpolator(spring).start()
-        shelfBox.animate().translationY(0f).setDuration(380).setInterpolator(spring).start()
+        shelfBox.animate().alpha(0f).translationY(pt(70f)).setDuration(260).setInterpolator(spring).withEndAction { if (!fullShelf) shelfBox.visibility = View.INVISIBLE }.start()
+        locks()
+        chrome()
     }
 
     private fun open(it: ShelfItem, play: Boolean) {
@@ -767,8 +959,8 @@ class HomeActivity : TvActivity() {
                 when (k) {
                     KeyEvent.KEYCODE_DPAD_LEFT -> return moveBy(-1)
                     KeyEvent.KEYCODE_DPAD_RIGHT -> return moveBy(1)
-                    KeyEvent.KEYCODE_DPAD_UP -> return moveBy(-Dock.SIZE)
-                    KeyEvent.KEYCODE_DPAD_DOWN -> return moveBy(Dock.SIZE)
+                    KeyEvent.KEYCODE_DPAD_UP -> return moveBy(-cols)
+                    KeyEvent.KEYCODE_DPAD_DOWN -> return moveBy(cols)
                 }
             }
             if (k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_SETTINGS) { openPanel(); return true }
@@ -837,6 +1029,7 @@ class HomeActivity : TvActivity() {
     private val dockAwayRun = Runnable {
         if (trailer.playing && !fullShelf && row == 0 && panel == null && moving == null && System.currentTimeMillis() - lastKey >= Trailer.DOCK_AWAY_MS) {
             dockAway = true
+            chrome(520)
             grid.animate().translationY(pt(420f)).alpha(0f).setDuration(520).setInterpolator(spring).start()
         }
     }
@@ -864,7 +1057,7 @@ class HomeActivity : TvActivity() {
     private fun fetchTrailer(it: ShelfItem, seq: Int) {
         if (!trailerAllowed()) { if (seq == trailerSeq) trailerFor = null; return }
         val h = TrailerLayer.screenHeight(this).takeIf { it > 0 } ?: 2160
-        io.execute {
+        clips.execute {
             val cfg = media.config()
             val srv = cfg?.server ?: return@execute
             var st: Trailer.Status = Trailer.Status.None
@@ -912,6 +1105,7 @@ class HomeActivity : TvActivity() {
 
     private fun dockBack() {
         dockAway = false
+        chrome()
         lastKey = System.currentTimeMillis()
         if (!fullShelf) grid.animate().translationY(0f).alpha(1f).setDuration(380).setInterpolator(spring).start()
         if (trailer.playing) { main.removeCallbacks(dockAwayRun); main.postDelayed(dockAwayRun, Trailer.DOCK_AWAY_MS) }
@@ -935,7 +1129,7 @@ class HomeActivity : TvActivity() {
         val inside = Folders.contents(f, installed)
         if (inside.isEmpty()) return
         cancelTrailer()
-        val v = FolderView(this, backdrop, u, f.name, inside, tileArt, { a -> closeFolder(); launch(a) }) { t ->
+        val v = FolderView(this, backdrop, u, f.name, inside, tileArt, cols, iconW, { a -> closeFolder(); launch(a) }) { t ->
             // hold OK inside a folder: Remove from folder (back on Home, at the end)
             val m = TileMenu(this, backdrop, u, listOf("Remove from folder" to {
                 prefs.folders = Folders.encode(Folders.remove(Folders.parse(prefs.folders), t.app.pkg))
@@ -976,6 +1170,7 @@ class HomeActivity : TvActivity() {
         choices += "Move" to { closeTileMenu(); startMove(t) }
         val folders = Folders.parse(prefs.folders)
         if (Folders.isFolder(a.pkg)) {
+            choices += "Rename folder" to { closeTileMenu(); renameFolder(t) }
             choices += "Remove folder" to {
                 // its apps go back on Home, where the folder was
                 val f = folders.firstOrNull { Folders.PREFIX + it.id == a.pkg }
@@ -1000,13 +1195,28 @@ class HomeActivity : TvActivity() {
             prefs.hidden = prefs.hidden + a.pkg
             closeTileMenu()
             apps = apps.filter { it.pkg != a.pkg }
-            buildTiles(tileArt)
+            buildTiles()
+            paint()
         }
         if (!Folders.isFolder(a.pkg)) choices += "App info" to {
             closeTileMenu()
             try { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + a.pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
         }
         val m = TileMenu(this, backdrop, u, choices)
+        tileMenu = m
+        menuFrom = t
+        placeMenu(m, t)
+        quiet(t)
+        locks()
+        m.show()
+    }
+
+    /** names to pick with the remote, no typing */
+    private fun renameFolder(t: AppTile) {
+        val id = Folders.idOf(t.app.pkg)
+        val m = TileMenu(this, backdrop, u, Folders.NAMES.filter { it != t.app.label }.map { n ->
+            n to { prefs.folders = Folders.encode(Folders.rename(Folders.parse(prefs.folders), id, n)); closeTileMenu(); loadApps() }
+        })
         tileMenu = m
         menuFrom = t
         placeMenu(m, t)
@@ -1149,21 +1359,24 @@ class HomeActivity : TvActivity() {
         if (panel != null) return
         cancelTrailer()
         endMove()
-        val p = ControlPanel(this, backdrop, u, io, { closePanel() }, { main.postDelayed({ startSaver() }, 400) }, { main.postDelayed({ askWho(force = true) }, 300) }, { closePanel(); openSettings() })
+        val zidoo = installed.firstOrNull { it.label == Dock.ZIDOO_HOME }
+        val p = ControlPanel(this, backdrop, u, io, { closePanel() }, { main.postDelayed({ startSaver() }, 400) }, { main.postDelayed({ askWho(force = true) }, 300) },
+            { closePanel(); openSettings() }, zidoo?.let { z -> { closePanel(); launch(z) } })
         panel = p
-        root.addView(p.view, FrameLayout.LayoutParams(pti(ControlPanel.WIDTH), -2, Gravity.TOP or Gravity.END).apply { topMargin = pti(50f); rightMargin = pti(50f) })
+        root.addView(p.view, FrameLayout.LayoutParams(pti(ControlPanel.WIDTH), -2, Gravity.TOP or Gravity.END).apply { topMargin = pti(54f); rightMargin = pti(45f) })
         locks()
+        chrome()
         p.show()
         // with a Now Playing card, or over a scrolled grid, it reaches the apps: they step back so the two never read as one
         p.view.measure(View.MeasureSpec.makeMeasureSpec(pti(ControlPanel.WIDTH), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        if (row > 0 || pti(50f) + p.view.measuredHeight > pti(ROW_TOP - 44f)) appsBack(true)
+        if (row > 0 || pti(54f) + p.view.measuredHeight > pti(rowTop - BAR_PAD - 10f)) appsBack(true)
         DiagSender.screen = "home-control"
     }
 
     private fun appsBack(on: Boolean) {
         for (t in tiles) t.quiet(on)
-        dockGlass.animate().alpha(if (row > 0) 0f else if (on) 0.3f else 1f).setDuration(200).start()
-        label.animate().alpha(if (on) 0f else 1f).setDuration(200).start()
+        dockGlass.animate().alpha(if (on) 0.3f else 1f).setDuration(200).start()
+        label.animate().alpha(if (on || row == 0) 0f else 1f).setDuration(200).start()
     }
 
     private fun closePanel() {
@@ -1171,6 +1384,7 @@ class HomeActivity : TvActivity() {
         panel = null
         DiagSender.screen = "home"
         if (!fullShelf) appsBack(false)
+        chrome()
         handBack()
         p.hide { root.removeView(p.view) }
     }
@@ -1180,7 +1394,7 @@ class HomeActivity : TvActivity() {
     private fun openSettings() {
         if (settings != null) return
         cancelTrailer()
-        val v = SettingsPage(this, backdrop, u, media, io, { startSaver() }, { loadApps() })
+        val v = SettingsPage(this, backdrop, u, media, io, { startSaver() }, { loadApps() }, { resized() })
         settings = v
         root.addView(v, FrameLayout.LayoutParams(-1, -1))
         locks()
@@ -1206,13 +1420,17 @@ class HomeActivity : TvActivity() {
         const val WAKE_ASK_MS = 2 * 60_000L
         /** the remote rests this long on an app before its colours fill the screen */
         const val APP_ART_MS = 180L
-        const val ICON_W = 320f
-        const val ICON_H = 192f
-        const val GAP = 40f
-        const val ROW_GAP = 90f // the name under a focused tile needs room
-        const val ROW_TOP = 752f // the next row shows its top edge below
-        /** where the first full row stands once the grid is scrolled: the row above it is then just off the screen */
-        const val GRID_TOP = 84f
+        // Apple's own measures on its 1920 x 1080 screen: tiles 248 x 149 with 50 between them, 92 from the edge, on a bar 41 from the
+        // edge with 38 around the tiles; scrolled, the first row stands at 101
+        const val SIDE = 92f
+        const val GAP = 49.6f
+        const val ROW_GAP = 90f // the name under a focused tile needs room; the next row shows its top edge below the bar
+        const val ROW_BOTTOM = 973f
+        const val BAR_SIDE = 41f
+        const val BAR_PAD = 38f
+        const val GRID_TOP = 101f
+        /** a shelf that could not be loaded is asked for again after these many seconds, then every last one */
+        val RETRY_S = intArrayOf(3, 6, 12, 30, 60)
         /** artwork is decoded at the screen's width (full quality on a 4K UI), never wider than 4K */
         const val MAX_ART_W = 3840
 

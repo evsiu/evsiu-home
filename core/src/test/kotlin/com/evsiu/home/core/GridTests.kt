@@ -12,27 +12,27 @@ import kotlin.test.assertTrue
 class GridMoveTest {
     @Test
     fun movesInEveryDirection() {
-        assertEquals(1, Dock.neighbour(0, Dir.RIGHT, 12))
-        assertEquals(0, Dock.neighbour(1, Dir.LEFT, 12))
-        assertEquals(6, Dock.neighbour(1, Dir.DOWN, 12))
-        assertEquals(1, Dock.neighbour(6, Dir.UP, 12))
-        assertEquals(Dock.SHELF, Dock.neighbour(3, Dir.UP, 12))
+        assertEquals(1, Dock.neighbour(0, Dir.RIGHT, 12, 5))
+        assertEquals(0, Dock.neighbour(1, Dir.LEFT, 12, 5))
+        assertEquals(6, Dock.neighbour(1, Dir.DOWN, 12, 5))
+        assertEquals(1, Dock.neighbour(6, Dir.UP, 12, 5))
+        assertEquals(Dock.SHELF, Dock.neighbour(3, Dir.UP, 12, 5))
     }
 
     @Test
     fun edgesStayPut() {
-        assertEquals(0, Dock.neighbour(0, Dir.LEFT, 12))
-        assertEquals(4, Dock.neighbour(4, Dir.RIGHT, 12))
-        assertEquals(5, Dock.neighbour(5, Dir.LEFT, 12))
-        assertEquals(11, Dock.neighbour(11, Dir.RIGHT, 12))
-        assertEquals(11, Dock.neighbour(11, Dir.DOWN, 12))
+        assertEquals(0, Dock.neighbour(0, Dir.LEFT, 12, 5))
+        assertEquals(4, Dock.neighbour(4, Dir.RIGHT, 12, 5))
+        assertEquals(5, Dock.neighbour(5, Dir.LEFT, 12, 5))
+        assertEquals(11, Dock.neighbour(11, Dir.RIGHT, 12, 5))
+        assertEquals(11, Dock.neighbour(11, Dir.DOWN, 12, 5))
     }
 
     @Test
     fun downOntoAShortLastRow() {
-        assertEquals(11, Dock.neighbour(9, Dir.DOWN, 12)) // 12 tiles: the last row holds 10 and 11
-        assertEquals(10, Dock.neighbour(5, Dir.DOWN, 12))
-        assertEquals(2, Dock.neighbour(2, Dir.DOWN, 3))
+        assertEquals(11, Dock.neighbour(9, Dir.DOWN, 12, 5)) // 12 tiles: the last row holds 10 and 11
+        assertEquals(10, Dock.neighbour(5, Dir.DOWN, 12, 5))
+        assertEquals(2, Dock.neighbour(2, Dir.DOWN, 3, 5))
     }
 
     @Test
@@ -43,7 +43,7 @@ class GridMoveTest {
             while (todo.isNotEmpty()) {
                 val i = todo.removeFirst()
                 if (!seen.add(i)) continue
-                for (d in Dir.entries) Dock.neighbour(i, d, count).let { if (it != Dock.SHELF) { assertTrue(it in 0 until count); todo += it } }
+                for (d in Dir.entries) Dock.neighbour(i, d, count, 5).let { if (it != Dock.SHELF) { assertTrue(it in 0 until count); todo += it } }
             }
             assertEquals(count, seen.size, "count=$count")
         }

@@ -3,6 +3,8 @@
 
     <!-- pictures and Continue watching from the evsiu server -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- the player looks at the connection before it loads a preview; Control Center shows Wi-Fi or wired -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- evsiu Home updates itself from the evsiu server (HomeUpdate.kt); Android still asks the person to confirm each update -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -50,6 +52,20 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- the same screen as an app: the Zidoo's own home lists it, so switching between the two homes is one press either way -->
+        <activity-alias
+            android:name=".HomeTile"
+            android:banner="@drawable/banner_home"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".HomeActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- the box's screen saver (Settings > Screen saver): our library's pictures drifting by, as tvOS shows its aerials -->
         <service

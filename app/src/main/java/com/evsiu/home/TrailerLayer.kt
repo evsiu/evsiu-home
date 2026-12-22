@@ -106,6 +106,7 @@ class TrailerLayer(private val activity: Activity, private val host: FrameLayout
             override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED && player === p) finish(ended = true) }
             override fun onPlayerError(error: PlaybackException) {
                 report["error"] = error.errorCodeName
+                report["cause"] = generateSequence<Throwable>(error.cause) { it.cause }.take(4).joinToString(" < ") { "${it.javaClass.name}: ${it.message} @ ${it.stackTrace.firstOrNull()}" }
                 if (player === p) finish(ended = false)
             }
         })

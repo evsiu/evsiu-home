@@ -44,6 +44,30 @@ object Shelf {
         return out.take(MAX)
     }
 
+    /** the shelf as text to keep on the box, so the next start has it before the network answers ([unpack] reads it back) */
+    fun pack(server: String, items: List<ShelfItem>): String = Json.stringify(mapOf("server" to server, "items" to items.map {
+        mapOf("id" to it.id, "kind" to it.kind, "title" to it.title, "year" to it.year, "min" to it.runtimeMin, "art" to it.backdrop, "logo" to it.logo,
+            "badges" to it.badges, "progress" to it.progress, "caption" to it.caption, "line" to it.episodeLine)
+    }))
+
+    /** the server and its titles, or null for a file that can't be read; pictures from anywhere but that server are dropped */
+    fun unpack(text: String): Pair<String, List<ShelfItem>>? {
+        val root = try { Json.parse(text) } catch (_: Exception) { return null } as? Map<*, *> ?: return null
+        val server = (root["server"] as? String)?.takeIf { it.startsWith("http") } ?: return null
+        val items = (root["items"] as? List<*>).orEmpty().mapNotNull { x ->
+            val m = x as? Map<*, *> ?: return@mapNotNull null
+            fun s(k: String) = m[k] as? String
+            fun n(k: String) = (m[k] as? Number)
+            ShelfItem(
+                id = s("id")?.takeIf { ID.matches(it) } ?: return@mapNotNull null, kind = s("kind") ?: return@mapNotNull null, title = s("title") ?: return@mapNotNull null,
+                year = n("year")?.toInt(), runtimeMin = n("min")?.toInt(), backdrop = s("art")?.takeIf { it.startsWith("$server/") } ?: return@mapNotNull null,
+                logo = s("logo")?.takeIf { it.startsWith("$server/") }, badges = (m["badges"] as? List<*>).orEmpty().filterIsInstance<String>(),
+                progress = n("progress")?.toDouble(), caption = s("caption").orEmpty(), episodeLine = s("line"),
+            )
+        }
+        return if (items.isEmpty()) null else server to items.take(MAX)
+    }
+
     private fun add(out: MutableList<ShelfItem>, seen: MutableSet<String>, t: Map<*, *>, ep: Map<*, *>?, caption: String, server: String) {
         if (out.size >= MAX) return
         val id = t["id"] as? String ?: return

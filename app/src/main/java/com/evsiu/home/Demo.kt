@@ -10,14 +10,15 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
 import com.evsiu.home.core.home.AppEntry
 
 /**
- * The emulator check in CI (scripts/emulator-check.sh): a DEBUG build can be started with a made-up app list and a test server, so
- * every page is photographed the way it looks on the real box. A release build ignores all of it.
+ * The emulator check in CI (scripts/emulator-check.sh): on an emulator the app can be started with a made-up app list and a test
+ * server, so every page of the very build that ships is checked and photographed. On a real box all of it is ignored.
  */
 object Demo {
-    private fun debug(c: Context) = c.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    private fun debug(c: Context) = c.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 || Build.HARDWARE in setOf("ranchu", "goldfish")
 
     fun take(c: Context, i: Intent?) {
         if (!debug(c) || i == null) return

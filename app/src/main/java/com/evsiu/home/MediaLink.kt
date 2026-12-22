@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import com.evsiu.home.core.home.AppEntry
 import com.evsiu.home.core.home.HomeLink
 
 /**
@@ -12,8 +13,8 @@ import com.evsiu.home.core.home.HomeLink
  * media app's probe (codec list walk), so call it off the main thread.
  */
 class MediaLink(private val context: Context) {
-    /** the installed evsiu Media package (release first), or null */
-    val pkg: String? = HomeLink.MEDIA_PACKAGES.firstOrNull { p ->
+    /** the installed evsiu Media package (release first), or null; looked up each time, it can be removed and installed again while Home runs */
+    val pkg: String? get() = HomeLink.MEDIA_PACKAGES.firstOrNull { p ->
         try { context.packageManager.getPackageInfo(p, 0); true } catch (_: Exception) { false }
     }
 
@@ -77,6 +78,18 @@ class HomePrefs(context: Context) {
     var recents: List<String>
         get() = sp.getString("recents", null)?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
         set(v) = sp.edit().putString("recents", v.joinToString(",")).apply()
+    /** Large app tiles: five to a row instead of six (Settings > General > App size) */
+    var largeTiles: Boolean
+        get() = sp.getBoolean("largeTiles", false)
+        set(v) = sp.edit().putBoolean("largeTiles", v).apply()
+    /** the box's helper apps were offered their folder once (core/home/Folders.kt starter) */
+    var tidied: Boolean
+        get() = sp.getBoolean("tidied", false)
+        set(v) = sp.edit().putBoolean("tidied", v).apply()
+    /** the apps found last time, so the grid is there on the first frame; read again right after */
+    var known: List<AppEntry>
+        get() = sp.getString("known", null)?.split('\n')?.mapNotNull { l -> l.split('\t').takeIf { it.size == 2 }?.let { AppEntry(it[0], it[1]) } } ?: emptyList()
+        set(v) = sp.edit().putString("known", v.joinToString("\n") { it.pkg + "\t" + it.label.replace('\n', ' ').replace('\t', ' ') }).apply()
     /** when the sleep timer puts the box to sleep (wall clock ms), 0 = off (Box.kt SleepTimer) */
     var sleepAt: Long
         get() = sp.getLong("sleepAt", 0L)

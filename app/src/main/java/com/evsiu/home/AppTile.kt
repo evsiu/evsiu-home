@@ -21,11 +21,11 @@ import com.evsiu.home.core.home.AppEntry
 
 /**
  * One app on the home screen: its finished picture (TileArt.kt) on a 5:3 rounded tile. Focus works the tvOS way: no border; the
- * tile grows (1.12x, which stays inside the glass shelf), lifts with a deep soft shadow, tilts a little toward the way the remote moved and settles, its glass edge
+ * tile grows (TileArt.GROW, Apple's 1.22x), lifts with a deep soft shadow, tilts a little toward the way the remote moved and settles, its glass edge
  * catches light, and the glyph or icon layer lifts off its ground a little further than the tile itself.
  */
 @SuppressLint("ViewConstructor")
-class AppTile(context: Context, val app: AppEntry, art: TileArt?, private val radiusPx: Float) : FrameLayout(context) {
+class AppTile(context: Context, val app: AppEntry, art: TileArt?, private val radiusPx: Float, private val grow: Float = TileArt.GROW) : FrameLayout(context) {
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
     private var lit = 0f
@@ -46,10 +46,18 @@ class AppTile(context: Context, val app: AppEntry, art: TileArt?, private val ra
         contentDescription = app.label
         addView(back, LayoutParams(-1, -1))
         addView(front, LayoutParams(-1, -1))
-        art?.let { back.setImageBitmap(it.back); front.setImageBitmap(it.front) }
-        if (art?.front == null) front.visibility = GONE
+        setArt(art, fade = false)
         setWillNotDraw(false)
         elevation = 4f * resources.displayMetrics.density
+    }
+
+    /** the tile's picture; one that arrives after the tile is on screen comes up softly */
+    fun setArt(art: TileArt?, fade: Boolean) {
+        back.setImageBitmap(art?.back)
+        front.setImageBitmap(art?.front)
+        front.visibility = if (art?.front == null) GONE else VISIBLE
+        if (!fade) return
+        for (v in listOf(back, front)) ObjectAnimator.ofFloat(v, ALPHA, 0f, 1f).setDuration(180).start()
     }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
@@ -80,7 +88,7 @@ class AppTile(context: Context, val app: AppEntry, art: TileArt?, private val ra
             rotationY = (dir * 6).toFloat()
             front.translationX = -dir * width * 0.03f
             front.animate().scaleX(1.07f).scaleY(1.07f).translationX(0f).setDuration(360).setInterpolator(spring).start()
-            animate().scaleX(TileArt.GROW).scaleY(TileArt.GROW).translationZ(22f * d).rotationY(0f).setDuration(320).setInterpolator(spring)
+            animate().scaleX(grow).scaleY(grow).translationZ(22f * d).rotationY(0f).setDuration(320).setInterpolator(spring)
                 .setUpdateListener { lit = from + (1f - from) * it.animatedFraction; invalidate() }.start()
         } else {
             front.animate().scaleX(1f).scaleY(1f).translationX(0f).setDuration(220).setInterpolator(spring).start()

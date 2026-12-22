@@ -19,54 +19,69 @@ UP=DPAD_UP; DOWN=DPAD_DOWN; LEFT=DPAD_LEFT; RIGHT=DPAD_RIGHT; OK=DPAD_CENTER
 adb install -r -g "$apk"
 adb shell cmd package set-home-activity com.evsiu.home/.HomeActivity
 adb logcat -c
-apps='com.evsiu.cinema.tv=evsiu Media;com.google.android.youtube.tv=YouTube;com.zidoo.music=Zidoo Music;com.android.tv.settings=Settings;com.zidoo.zidoofile=File Manager;com.zidoo.poster=Movie Center;com.android.gallery=Photos;com.android.browser=Browser;com.zidoo.update=System Update;com.zidoo.cast=Screen Cast;com.zidoo.remote=Remote Control;com.zidoo.store=App Store;com.android.calendar=Calendar;demo.icon.square=Tidewave;demo.icon.logo=Verdant;demo.icon.layered=Wavelength'
-adb shell "am start -W -n com.evsiu.home/.HomeActivity --es demoServer http://10.0.2.2:4320 --es demoApps '$apps'"
+# the apps of the real box by name (its pictures are not here: most get their letter or our own picture), and three phone icons
+apps='com.evsiu.cinema.tv=evsiu Media;de.szalkowski.activitylauncher=Activity Launcher;com.zidoo.usb.install=ApkInstaller;com.apple.android.music=Apple Music;com.zidoo.clear=ClearManager;com.android.chrome=Chrome;com.eversolo.eversolocd=CD;com.zidoo.control.center=Control Center;com.android.vending=Google Play Store;com.zidoo.poster=Home Theater 5.0;com.zidoo.imageplayer=ImagePlayer;com.zidoo.key.installation=Installation;com.zidoo.fileexplorer=Media Center;com.zidoo.audioplayer=Music Player 8.0;com.zidoo.custom.power=Power;com.zidoo.rs232.control=RS-232;com.spotify.tv.android=Spotify;com.zidoo.setupwizard=SetUpWizard;com.zidoo.shortcut.key=ShortCut keys;com.android.quick.settings=Settings;com.aspiro.tidal=TIDAL;com.zidoo.ota.update=Update;com.zidoo.cnc=ZIUICancer;com.zidoo.launcher=Zidoo Home;demo.icon.square=Tidewave;demo.icon.logo=Verdant;demo.icon.layered=Wavelength'
+start() { adb shell "am start -W -n com.evsiu.home/.HomeActivity --es demoServer http://10.0.2.2:4320 --es demoApps '$apps'"; }
+start
 sleep 9
 is "Ana"; shot 00-whos-watching-on-wake   # the emulator has just booted, which counts as waking up
-is "evsiu Media" BACK; sleep 1; shot 01-home
-is "YouTube" $RIGHT
-is "Zidoo Music" $RIGHT; sleep 1; shot 02-app-focused
+is "evsiu Media" BACK; sleep 2; shot 01-home
+is "Apple Music" $RIGHT; sleep 1; shot 02-app-focused
+is "Spotify" $RIGHT
+is "Home Theater 5.0" $RIGHT; sleep 1; shot 02b-our-own-tile-focused
 is "Settings" $RIGHT
-is "App Store" $RIGHT
-is "App Store" $RIGHT
-is "Photos" $DOWN; sleep 1; shot 03-second-row
-is "Movie Center" $LEFT
-is "Tidewave" $DOWN; sleep 1; shot 04-third-row
+is "Zidoo Home" $RIGHT
+is "Zidoo Home" $RIGHT
+is "Media Center" $DOWN; sleep 1; shot 03-second-row
+is "ImagePlayer" $LEFT
+is "Wavelength" $DOWN; sleep 1; shot 04-third-row
 is "Who's watching" MENU; sleep 1; shot 04b-control-center-over-apps
-is "Tidewave" BACK
-is "Verdant" $RIGHT
-is "Wavelength" $DOWN; sleep 1; shot 04c-tiles-made-from-phone-icons
-is "Wavelength" $DOWN
-is "Browser" $UP $UP
-is "evsiu Media" $UP
+is "Wavelength" BACK
+is "Verdant" $LEFT
+is "Verdant" $DOWN
+is "Home Theater 5.0" $UP $UP
+is "evsiu Media" $LEFT $LEFT $LEFT
 is "Resume" $UP; sleep 1; shot 05-top-shelf
 is "More info" $RIGHT
 is "More info" $RIGHT; sleep 1; shot 06-top-shelf-next
 is "evsiu Media" $DOWN
 is "Who's watching" MENU; sleep 1; shot 07-control-center
-is "Sleep" $RIGHT
-is "Click sounds" $DOWN
-is "Settings" $DOWN $DOWN
-is "Ask who's watching" $OK; sleep 1; shot 08-settings
-is "Screen saver" $DOWN
-is "Start after" $OK; sleep 1; shot 09-settings-screen-saver
-is "Screen saver" BACK
-is "evsiu Media" BACK
-is "YouTube" $RIGHT
+is "Click sounds" $RIGHT
+is "Zidoo Home" $RIGHT
+is "Settings" $RIGHT
+is "General" $OK; sleep 1; shot 08-settings
+is "App size" $OK; sleep 1; shot 09-settings-general
+is "App size" $OK
+is "General" BACK
+is "evsiu Media" BACK; sleep 1; shot 09b-large-tiles
+is "Settings" $RIGHT $RIGHT $RIGHT $RIGHT
+is "General" $OK
+is "App size" $OK
+is "App size" $OK
+is "Settings" BACK BACK
+is "Home Theater 5.0" $LEFT
 is "Move" --longpress $OK; sleep 1; shot 10-hold-menu
 is "New folder" $DOWN
-is "YouTube" BACK
-is "Move" --longpress $OK   # on its own: --longpress would hold every key that follows it
-is "New folder" $DOWN
 is "Folder" $OK; sleep 2; shot 11-folder-made
-is "YouTube" $OK; sleep 1; shot 12-folder-open
+is "Home Theater 5.0" $OK; sleep 1; shot 12-folder-open
 is "Remove from folder" --longpress $OK; sleep 1; shot 12b-folder-menu
-is "YouTube" BACK
+is "Home Theater 5.0" BACK
 is "Folder" BACK
-is "Settings" $RIGHT $RIGHT
-is "Ask who's watching" $OK
-key $DOWN $DOWN $DOWN $DOWN $DOWN $DOWN $DOWN; sleep 1; shot 12c-settings-further-down
+is "Move" --longpress $OK
+is "Rename folder" $DOWN
+is "Movies and TV" $OK; sleep 1; shot 12c-rename-folder
+is "Music" $DOWN
+is "Music" $OK
+is "Settings" $RIGHT
+is "General" $OK
+is "Video and Audio" $DOWN $DOWN $DOWN $DOWN
+is "Dolby Vision" $OK; sleep 1; shot 12d-settings-video-audio
+is "Video and Audio" BACK
 is "Settings" BACK
+is "Box tools" $DOWN $LEFT $LEFT $LEFT $LEFT
+is "Control Center" $OK; sleep 1; shot 12e-box-tools-open
+is "Box tools" BACK
+is "Settings" $UP $RIGHT $RIGHT $RIGHT $RIGHT
 is "Who's watching" MENU
 is "Ana" $OK; sleep 1; shot 13-whos-watching
 is "Ben" $RIGHT
@@ -90,6 +105,18 @@ adb shell dumpsys gfxinfo com.evsiu.home | grep -E "Total frames|Janky|percentil
 # Home pressed while on Home (the emulator keeps its own launcher as the default one, so the press is sent directly)
 adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -n com.evsiu.home/.HomeActivity > /dev/null
 is "evsiu Media"
+# the title's preview plays behind the shelf, the apps slide away, and the first press brings them back
+check() { curl -fs "http://127.0.0.1:4320/check/$1"; }
+check "set?previews=1" > /dev/null
+is "Apple Music" $RIGHT
+is "evsiu Media" $LEFT; sleep 14; shot 14-preview-playing
+key $RIGHT; key $RIGHT; sleep 6
+if check diag | grep -q 'home-trailer' && ! check diag | grep 'home-trailer' | grep -q '"error"'; then say "ok    preview played: $(check diag | grep -o '"firstFrameMs":[0-9-]*' | tail -1)"
+else say "FAIL  preview: $(check diag | grep 'home-trailer' | tail -1 | cut -c1-900)"; fails=$((fails + 1)); fi
+# a start while the server is away shows last time's shelf; signed out says so on evsiu Media's own colours
+check "set?previews=0&signedout=1" > /dev/null
+adb shell am force-stop com.evsiu.home; start; sleep 7; key BACK; shot 15-signed-out
+check "set?signedout=0" > /dev/null
 adb logcat -d > "$out/logcat.txt"
 crash=$(grep -cE "FATAL EXCEPTION|ANR in com.evsiu" "$out/logcat.txt" || true)
 [ "$crash" = 0 ] || { say "FAIL  $crash crash or freeze lines in the log"; grep -A12 "FATAL EXCEPTION" "$out/logcat.txt" | head -40; fails=$((fails + 1)); }

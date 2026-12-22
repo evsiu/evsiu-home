@@ -5,8 +5,10 @@ import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 /** a full-screen picture ready to show (already in GPU memory) with its glass */
@@ -17,7 +19,7 @@ class Pic(val bitmap: Bitmap, val frost: Frost?)
  * at most the screen's width (a 4K TV gets 4K art; nothing larger is kept in memory), two downloads at a time, newest request first
  * served from a small LRU. Backdrops are opaque (RGB_565 would band the dark gradients of film art, so ARGB_8888 is kept: quality first).
  */
-class HomeImages(private val allowed: (String) -> Boolean, private val maxWidth: Int) {
+class HomeImages(private val allowed: (String) -> Boolean, private val maxWidth: Int, private val disk: File? = null) {
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newFixedThreadPool(2) { r -> Thread(r, "evsiu-home-img").also { it.isDaemon = true; it.priority = Thread.NORM_PRIORITY - 1 } }
     private val cache = object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
@@ -69,27 +71,56 @@ class HomeImages(private val allowed: (String) -> Boolean, private val maxWidth:
     }
 
     private fun download(url: String): Bitmap? {
+        val kept = disk?.let { File(it, name(url)) }
+        // a picture seen in the last days comes from the box itself: Home is complete at once, also before the network is up
+        if (kept != null && kept.exists() && System.currentTimeMillis() - kept.lastModified() < KEEP_MS) decode(kept.readBytes())?.let { return it }
+        val bytes = try { fetch(url) } catch (e: Exception) { null }
+        val b = bytes?.let { decode(it) }
+        if (b == null) return if (kept != null && kept.exists()) decode(kept.readBytes()) else null
+        if (kept != null) try { save(kept, bytes) } catch (_: Exception) { kept.delete() }
+        return b
+    }
+
+    private fun fetch(url: String): ByteArray? {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 5000
             c.readTimeout = 10000
             c.instanceFollowRedirects = false
-            if (c.responseCode != 200) return null
-            val bytes = c.inputStream.use { it.readBytes() }
-            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-            var sample = 1
-            while (o.outWidth / (sample * 2) >= maxWidth) sample *= 2
-            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            return if (c.responseCode == 200) c.inputStream.use { it.readBytes() } else null
         } finally {
             c.disconnect()
         }
     }
+
+    private fun decode(bytes: ByteArray): Bitmap? {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+        var sample = 1
+        while (o.outWidth / (sample * 2) >= maxWidth) sample *= 2
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+
+    private fun save(f: File, bytes: ByteArray) {
+        f.parentFile?.mkdirs()
+        val tmp = File(f.path + ".tmp")
+        tmp.writeBytes(bytes)
+        tmp.renameTo(f)
+        // the oldest go first once there are more than MAX_FILES (a shelf holds 8 titles: a picture and a logo each)
+        f.parentFile?.listFiles()?.sortedByDescending { it.lastModified() }?.drop(MAX_FILES)?.forEach { it.delete() }
+    }
+
+    private fun name(url: String) = MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(java.util.Locale.US, it) }
 
     fun close() {
         closed = true
         io.shutdownNow()
         cache.evictAll()
         art.evictAll()
+    }
+
+    private companion object {
+        const val KEEP_MS = 3 * 86_400_000L
+        const val MAX_FILES = 40
     }
 }

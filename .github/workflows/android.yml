@@ -90,7 +90,7 @@ jobs:
             core/build/reports/
 
   # The real app on an emulated Android 11 TV (the Zidoo's Android version): every arrow press must move, every layer must open and
-  # give the remote back, and each page is photographed. A made-up app list and server stand in for the box (Demo.kt, debug builds).
+  # give the remote back, and each page is photographed. A made-up app list and server stand in for the box (Demo.kt, emulators only).
   emulator:
     name: Android TV 11 emulator
     runs-on: ubuntu-24.04
@@ -102,10 +102,10 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v5
-      - name: Debug APK
+      - name: Release APK (minified like the one that ships; debug key)
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.2" "build-tools;36.0.0" > /dev/null
-          ./gradlew --no-daemon :app:assembleDebug
+          ./gradlew --no-daemon :app:assembleRelease
       - name: KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -113,7 +113,10 @@ jobs:
       - name: Test server
         run: |
           pip install --quiet --break-system-packages pillow
-          nohup python3 scripts/demo-server.py 4320 > "$RUNNER_TEMP/demo.log" 2>&1 &
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          ffmpeg -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=24:duration=25 -f lavfi -i sine=frequency=330:duration=25 \
+            -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -b:v 2M -pix_fmt yuv420p -c:a aac -movflags +frag_keyframe+empty_moov+default_base_moof "$RUNNER_TEMP/clip.mp4"
+          nohup python3 scripts/demo-server.py 4320 "$RUNNER_TEMP/clip.mp4" > "$RUNNER_TEMP/demo.log" 2>&1 &
           for i in $(seq 1 30); do curl -fs http://127.0.0.1:4320/api/home > /dev/null && break; sleep 1; done
           curl -fs http://127.0.0.1:4320/api/home > /dev/null
       - name: Drive it with the remote
@@ -125,7 +128,7 @@ jobs:
           profile: tv_1080p
           emulator-options: -no-window -gpu swiftshader_indirect -memory 4096 -noaudio -no-boot-anim -camera-back none
           disable-animations: false
-          script: timeout 900 bash scripts/emulator-check.sh app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/shots"
+          script: timeout 1300 bash scripts/emulator-check.sh app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/shots"
       - name: Summary
         if: always()
         run: |

@@ -19,6 +19,17 @@ class HomeScreenTest {
         """{"id":"$id","kind":"$kind","title":"T $id","year":2021,"runtimeMin":155,"genres":[],"overview":"","poster":${img("/p")},"backdrop":$backdrop,"availability":"available"$extra}"""
 
     @Test
+    fun shelfIsKeptOnTheBoxAndReadBack() {
+        val at = "http://192.0.2.1:8473"
+        val json = """{"rows":[{"id":"continue","items":[{"title":{"id":"a1","kind":"movie","title":"Say \"hi\"","year":2024,"runtimeMin":100,"backdrop":{"kind":"url","url":"/api/img/a"},"badges":["4K"],"user":{"progress":0.5}}}]}],"hero":[]}"""
+        val list = Shelf.parse(json, at)
+        assertEquals(at to list, Shelf.unpack(Shelf.pack(at, list)))
+        assertEquals(null, Shelf.unpack("half a fi"))
+        // a picture from anywhere but its own server is not kept
+        assertEquals(null, Shelf.unpack(Shelf.pack(at, list.map { it.copy(backdrop = "http://elsewhere/x") })))
+    }
+
+    @Test
     fun continueWatchingFirstThenHero() {
         val json = """{"hero":[${title("h1")},${title("c1")}],"rows":[{"id":"top10","title":"x","layout":"poster","items":[{"title":${title("z")}}]},
             {"id":"continue","title":"Continue Watching","layout":"landscape","items":[{"title":${title("c1", extra = ",\"user\":{\"progress\":0.4},\"badges\":[\"Atmos\",\"4K\",\"Dolby Vision\"],\"logo\":${img("/api/img?src=l")}")}},
