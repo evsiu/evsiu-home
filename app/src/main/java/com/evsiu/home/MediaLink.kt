@@ -27,7 +27,7 @@ class MediaLink(private val context: Context) {
 
     data class Config(val server: String?, val session: String?, val dv: String)
 
-    fun config(): Config? = Demo.server(context)?.let { Config(it, null, HomeLink.DV_BASE) } ?: call(HomeLink.CONFIG)?.let {
+    fun config(): Config? = Demo.server(context)?.let { Config(it, "demo", HomeLink.DV_BASE) } ?: call(HomeLink.CONFIG)?.let {
         Config(it.getString(HomeLink.KEY_SERVER)?.trimEnd('/'), it.getString(HomeLink.KEY_SESSION), it.getString(HomeLink.KEY_DV) ?: HomeLink.DV_BASE)
     }
 

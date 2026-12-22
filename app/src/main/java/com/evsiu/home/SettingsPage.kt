@@ -43,7 +43,7 @@ class SettingsPage(
     private val art = ui.icon(R.drawable.g_settings)
     private val about = ui.text(27f, Ui.SOFT).apply { gravity = Gravity.CENTER_HORIZONTAL; setLineSpacing(8f * u, 1f) }
     private val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
-    private val scroll = ScrollView(a).apply { isVerticalScrollBarEnabled = false; clipToPadding = false; isFocusable = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength((110f * u).toInt()) }
+    private val scroll = ScrollView(a).apply { isVerticalScrollBarEnabled = false; clipToPadding = false; isFocusable = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength((60f * u).toInt()) }
 
     /** the open pages, main first, each with the row to come back to */
     private class Page(val draw: () -> Unit, var at: Int = 0)
@@ -53,17 +53,17 @@ class SettingsPage(
     init {
         addView(GlassView(a, backdrop, 0f, strong = true), LayoutParams(-1, -1))
         addView(View(a).apply { setBackgroundColor(0x80000000.toInt()) }, LayoutParams(-1, -1))
-        val left = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-        art.background = ui.plate(Ui.PLATE, 84f)
-        val p = ui.px(100f); art.setPadding(p, p, p, p)
-        left.addView(art, LinearLayout.LayoutParams(ui.px(380f), ui.px(380f)))
-        left.addView(about, LinearLayout.LayoutParams(ui.px(620f), ui.px(200f)).apply { topMargin = ui.px(48f) })
-        addView(left, LayoutParams(ui.px(860f), -1).apply { leftMargin = ui.px(60f); topMargin = ui.px(90f) })
-        list.setPadding(ui.px(40f), ui.px(120f), ui.px(40f), ui.px(120f))
+        val left = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        art.background = ui.plate(Ui.PLATE, 90f)
+        val p = ui.px(150f); art.setPadding(p, p, p, p)
+        left.addView(art, LinearLayout.LayoutParams(ui.px(538f), ui.px(538f)))
+        left.addView(about, LinearLayout.LayoutParams(ui.px(620f), ui.px(200f)).apply { topMargin = ui.px(36f) })
+        addView(left, LayoutParams(ui.px(860f), -1).apply { leftMargin = ui.px(94f); topMargin = ui.px(236f) })
+        list.setPadding(ui.px(39f), ui.px(61f), ui.px(40f), ui.px(110f))
         scroll.addView(list, LayoutParams(-1, -2))
-        addView(scroll, LayoutParams(ui.px(960f), -1).apply { leftMargin = ui.px(920f) })
-        // the title stands over the picture, in the half that never scrolls, so no row can pass under it
-        addView(title, LayoutParams(ui.px(860f), -2).apply { leftMargin = ui.px(60f); topMargin = ui.px(120f) })
+        addView(scroll, LayoutParams(ui.px(859f), -1).apply { leftMargin = ui.px(1020f); topMargin = ui.px(160f) })
+        // the title in the middle at the top; the rows scroll under a soft edge that ends below it
+        addView(title, LayoutParams(-1, -2).apply { topMargin = ui.px(66f) })
     }
 
     fun show() {
@@ -116,7 +116,7 @@ class SettingsPage(
         val box = LinearLayout(a).apply {
             orientation = if (below) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = ui.px(84f)
+            minimumHeight = ui.px(66f)
             setPadding(ui.px(32f), ui.px(if (below) 18f else 0f), ui.px(24f), ui.px(if (below) 18f else 0f))
             contentDescription = name
         }
@@ -131,7 +131,7 @@ class SettingsPage(
                 chevron?.let { box.addView(it, LinearLayout.LayoutParams(ui.px(34f), ui.px(34f)).apply { leftMargin = ui.px(10f) }) }
                 now.maxWidth = ui.px(460f)
             }
-            ui.focusable(box, 22f, 0x1AFFFFFF, 1.03f) { ink, soft ->
+            ui.focusable(box, 33f, 0x1AFFFFFF, 1.03f) { ink, soft ->
                 label.setTextColor(ink); now.setTextColor(soft)
                 chevron?.imageTintList = ColorStateList.valueOf(soft)
                 if (ink == Ui.BLACK) { art.setImageResource(icon); about.text = text }
@@ -145,7 +145,7 @@ class SettingsPage(
     private fun row(icon: Int, name: String, text: String, value: String? = null, arrow: Boolean = false, below: Boolean = false, act: (Row) -> Unit = {}): Row {
         val r = Row(icon, name, text, value, arrow, below, act)
         rows += r
-        list.addView(r.box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.px(12f) })
+        list.addView(r.box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = ui.px(14f) })
         return r
     }
 

@@ -19,21 +19,24 @@ class TileMenu(context: Context, backdrop: Backdrop, private val u: Float, choic
     private val rows = ArrayList<View>()
 
     init {
-        addView(GlassView(context, backdrop, 30f * u, strong = true), LayoutParams(-1, -1))
+        addView(GlassView(context, backdrop, 36f * u, strong = true), LayoutParams(-1, -1))
         val p = (16f * u).toInt()
         addView(list, LayoutParams(-1, -2).apply { setMargins(p, p, p, p) })
         for ((label, act) in choices) {
-            val idle = GradientDrawable().apply { cornerRadius = 18f * u; setColor(0x00000000) }
-            val lit = GradientDrawable().apply { cornerRadius = 18f * u; setColor(0xFFFFFFFF.toInt()) }
+            val idle = GradientDrawable().apply { cornerRadius = 37f * u; setColor(0x00000000) }
+            val lit = GradientDrawable().apply { cornerRadius = 37f * u; setColor(0xFFFFFFFF.toInt()) }
             val r = TextView(context).apply {
                 text = label
                 contentDescription = label
-                setTextSize(TypedValue.COMPLEX_UNIT_PX, 27f * u)
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, 31f * u)
                 setTextColor(0xFFFFFFFF.toInt())
                 typeface = Fonts.medium(context)
                 gravity = Gravity.CENTER_VERTICAL
-                val h = (22f * u).toInt()
-                setPadding(h, (16f * u).toInt(), h, (16f * u).toInt())
+                val h = (30f * u).toInt()
+                setPadding(h, 0, h, 0)
+                minimumHeight = (74f * u).toInt()
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 background = idle
                 isFocusable = true
                 isFocusableInTouchMode = true
@@ -61,6 +64,6 @@ class TileMenu(context: Context, backdrop: Backdrop, private val u: Float, choic
     }
 
     companion object {
-        const val WIDTH = 360f
+        const val WIDTH = 470f
     }
 }

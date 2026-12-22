@@ -1129,7 +1129,7 @@ class HomeActivity : TvActivity() {
         val inside = Folders.contents(f, installed)
         if (inside.isEmpty()) return
         cancelTrailer()
-        val v = FolderView(this, backdrop, u, f.name, inside, tileArt, cols, iconW, { a -> closeFolder(); launch(a) }) { t ->
+        val v = FolderView(this, backdrop, u, f.name, inside, tileArt, iconW, { a -> closeFolder(); launch(a) }) { t ->
             // hold OK inside a folder: Remove from folder (back on Home, at the end)
             val m = TileMenu(this, backdrop, u, listOf("Remove from folder" to {
                 prefs.folders = Folders.encode(Folders.remove(Folders.parse(prefs.folders), t.app.pkg))
@@ -1225,15 +1225,15 @@ class HomeActivity : TvActivity() {
         m.show()
     }
 
-    /** centred over its tile, or under it when there is no room above, so the menu never covers the app it is about */
+    /** right beside its tile, level with it (tvOS): on the other side when there is no room, so the menu never covers the app it is about */
     private fun placeMenu(m: TileMenu, t: AppTile) {
         val loc = IntArray(2).also { t.getLocationInWindow(it) } // of the lifted tile
         val tw = (t.width * t.scaleX).toInt(); val th = (t.height * t.scaleY).toInt()
-        val w = pti(TileMenu.WIDTH); val edge = pti(40f); val gap = pti(28f)
+        val w = pti(TileMenu.WIDTH); val edge = pti(40f); val gap = pti(20f)
         m.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        val x = (loc[0] + (tw - w) / 2).coerceIn(edge, (root.width - w - edge).coerceAtLeast(edge))
-        val above = loc[1] - gap - m.measuredHeight
-        val y = if (above >= edge) above else (loc[1] + th + gap).coerceAtMost((root.height - m.measuredHeight - edge).coerceAtLeast(edge))
+        val right = loc[0] + tw + gap
+        val x = if (right + w <= root.width - edge) right else (loc[0] - gap - w).coerceAtLeast(edge)
+        val y = (loc[1] + (th - m.measuredHeight) / 2).coerceIn(edge, (root.height - m.measuredHeight - edge).coerceAtLeast(edge))
         root.addView(m, FrameLayout.LayoutParams(w, -2).apply { leftMargin = x; topMargin = y })
     }
 
