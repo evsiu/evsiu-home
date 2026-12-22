@@ -31,10 +31,10 @@ is "App Store" $RIGHT
 is "App Store" $RIGHT
 is "Photos" $DOWN; sleep 1; shot 03-second-row
 is "Movie Center" $LEFT
-is "System Update" $DOWN; sleep 1; shot 04-last-row
+is "Tidewave" $DOWN; sleep 1; shot 04-third-row
 is "Who's watching" MENU; sleep 1; shot 04b-control-center-over-apps
-is "System Update" BACK
-is "Verdant" $RIGHT $RIGHT
+is "Tidewave" BACK
+is "Verdant" $RIGHT
 is "Wavelength" $DOWN; sleep 1; shot 04c-tiles-made-from-phone-icons
 is "Wavelength" $DOWN
 is "Browser" $UP $UP
