@@ -42,6 +42,21 @@ class TileArt(val back: Bitmap, val front: Bitmap?, val frost: Frost?) {
             return done(b, f)
         }
 
+        /**
+         * The app's mark, large, for the screen above the bar when the app has no shelf of its own (tvOS shows the app's glyph there);
+         * drawn at this size, not a tile blown up. Second value: true = a loose mark, false = a whole picture (a banner) that needs corners.
+         */
+        fun hero(c: Context, pkg: String, label: String, glyph: Glyph?, w: Int, h: Int): Pair<Bitmap, Boolean> {
+            val (b, f) = if (glyph != null) null to blank(w, h).also { x -> c.getDrawable(pictures(glyph).second)?.let { cover(Canvas(x), it, w, h) } }
+            else own(c, pkg, label, w, h)
+            if (f == null) return gpu(b!!) to false
+            b?.recycle()
+            val s = Bitmap.createScaledBitmap(f, TW, TH, true)
+            val px = IntArray(TW * TH).also { s.getPixels(it, 0, TW, 0, 0, TW, TH) }
+            if (TileLooks.darkMark(px)) Canvas(f).drawColor(0xF2FFFFFF.toInt(), android.graphics.PorterDuff.Mode.SRC_ATOP)
+            return gpu(f) to true
+        }
+
         /** the app's own art, the best of what it brings that really shows something: TV banner, icon in layers, whole icon, its letter */
         private fun own(c: Context, pkg: String, label: String, w: Int, h: Int): Pair<Bitmap, Bitmap?> {
             val pm = c.packageManager

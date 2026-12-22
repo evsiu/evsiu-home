@@ -84,6 +84,18 @@ object TileLooks {
         return edges < w * h / 250
     }
 
+    /** a mark drawn dark and grey for its light tile (a charcoal gear): alone on the dark screen behind the bar it would not be seen */
+    fun darkMark(px: IntArray): Boolean {
+        var n = 0; var light = 0.0; var colour = 0.0
+        for (c in px) {
+            if (alpha(c) < 128) continue
+            n++
+            light += (red(c) * 54 + green(c) * 183 + blue(c) * 19) / 256.0 / 255
+            colour += (maxOf(red(c), green(c), blue(c)) - minOf(red(c), green(c), blue(c))) / 255.0
+        }
+        return n > 0 && light / n < 0.38 && colour / n < 0.2
+    }
+
     /** the letter for an app with no usable picture at all, and its ground (its own colour, always the same for one app) */
     fun letter(label: String): String = label.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "•"
     fun letterGround(pkg: String): Pair<Int, Int> = LETTERS[(pkg.hashCode() and 0x7FFFFFFF) % LETTERS.size]

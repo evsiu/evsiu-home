@@ -99,4 +99,12 @@ class TileLookTest {
         assertTrue(((top shr 16) and 255) > 150 && (top and 255) < 60, "a white and red one on its red")
         assertEquals(0xFF3A3D46.toInt(), TileLooks.ground(intArrayOf(0)).first)
     }
+
+    @Test fun aDarkGreyMarkTurnsWhiteOnTheDarkScreen() {
+        val none = 0
+        assertEquals(true, TileLooks.darkMark(intArrayOf(none, 0xFF3A3D45.toInt(), 0xFF2A2C33.toInt(), none))) // the Settings gear
+        assertEquals(false, TileLooks.darkMark(intArrayOf(none, 0xFF1D3FB8.toInt(), 0xFF1D3FB8.toInt()))) // a blue folder keeps its colour
+        assertEquals(false, TileLooks.darkMark(intArrayOf(-1, -1, none))) // white already
+        assertEquals(false, TileLooks.darkMark(intArrayOf(none, none)))
+    }
 }

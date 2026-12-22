@@ -83,6 +83,10 @@ class HomeActivity : TvActivity() {
     private lateinit var wall: FrameLayout
     private lateinit var wallArt: ImageView
     private lateinit var shade: View
+    /** the focused app's own mark, large, above the bar: the screen is never an empty colour */
+    private lateinit var hero: ImageView
+    private var heroPkg: String? = null
+    private var heroLoose = true
     private lateinit var logoBox: LinearLayout
     private lateinit var logo: ImageView
     private lateinit var logoTitle: TextView
@@ -354,6 +358,16 @@ class HomeActivity : TvActivity() {
         }, FrameLayout.LayoutParams(-1, -1))
         root.addView(wall, FrameLayout.LayoutParams(-1, -1))
 
+        hero = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            alpha = 0f
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, if (heroLoose) 0f else pt(40f))
+            }
+        }
+        root.addView(hero, FrameLayout.LayoutParams(pti(HERO_W), pti(HERO_H), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = pti(HERO_Y) })
+
         // the shelf at rest: the title's logo at the top left, nothing else
         logoBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; alpha = 0f }
         logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true; maxHeight = pti(150f); maxWidth = pti(560f) }
@@ -445,6 +459,7 @@ class HomeActivity : TvActivity() {
         val rest = row == 0 && !fullShelf
         val shelf = rest && showingEvsiu()
         to(logoBox, shelf)
+        to(hero, rest && !showingEvsiu() && heroPkg == focusedApp?.pkg && panel == null)
         to(hint, shelf && items.isNotEmpty() && !dockAway && panel == null)
         to(status, rest && !dockAway && panel == null)
         to(shade, fullShelf)
@@ -828,6 +843,37 @@ class HomeActivity : TvActivity() {
     private val appArt = Runnable {
         val a = focusedApp ?: apps.firstOrNull { isEvsiu(it.pkg) } ?: return@Runnable
         if (!isEvsiu(a.pkg) || items.isEmpty()) tileArt[a.pkg]?.frost?.let { setArt(it.picture, it, 450) }
+        if (!isEvsiu(a.pkg)) loadHero(a)
+    }
+
+    /** draws the app's mark for the screen above the bar, off the main thread; only the app the remote rests on */
+    private fun loadHero(a: AppEntry) {
+        if (heroPkg == a.pkg && !Folders.isFolder(a.pkg)) { chrome(); return } // a folder's picture follows what is in it
+        val inst = installed
+        val folders = prefs.folders
+        io.execute {
+            if (focusedApp?.pkg != a.pkg) return@execute
+            val got = try {
+                if (Folders.isFolder(a.pkg)) {
+                    val inside = Folders.parse(folders).firstOrNull { Folders.PREFIX + it.id == a.pkg }?.let { Folders.contents(it, inst) }.orEmpty()
+                    TileArt.folder(inside.mapNotNull { tileArt[it.pkg] }, pti(HERO_W / TileArt.GROW), pti(HERO_H / TileArt.GROW)).back to false
+                } else TileArt.hero(this, a.pkg, a.label, TileLooks.assign(inst)[a.pkg], pti(HERO_W), pti(HERO_H))
+            } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null } ?: return@execute
+            main.post {
+                if (isFinishing || focusedApp?.pkg != a.pkg) return@post
+                heroPkg = a.pkg
+                heroLoose = got.second
+                hero.setImageBitmap(got.first)
+                // a loose mark has air around it in its picture; a whole picture fills it, so it stands a little smaller
+                val s = if (heroLoose) 1f else 0.72f
+                hero.animate().cancel()
+                hero.invalidateOutline()
+                hero.scaleX = s * 0.95f; hero.scaleY = s * 0.95f
+                hero.alpha = 0f
+                hero.animate().scaleX(s).scaleY(s).setDuration(420).setInterpolator(spring).start()
+                chrome(300)
+            }
+        }
     }
 
     private var artFading = false
@@ -1420,6 +1466,10 @@ class HomeActivity : TvActivity() {
         const val WAKE_ASK_MS = 2 * 60_000L
         /** the remote rests this long on an app before its colours fill the screen */
         const val APP_ART_MS = 180L
+        /** the big mark above the bar: a 5:3 picture centred in the free part of the screen */
+        const val HERO_W = 700f
+        const val HERO_H = 420f
+        const val HERO_Y = 190f
         // Apple's own measures on its 1920 x 1080 screen: tiles 248 x 149 with 50 between them, 92 from the edge, on a bar 41 from the
         // edge with 38 around the tiles; scrolled, the first row stands at 101
         const val SIDE = 92f
