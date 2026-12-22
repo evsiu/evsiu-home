@@ -3,7 +3,8 @@ package com.evsiu.home.core.home
 /**
  * How a tile looks when the app brings no TV banner of its own (or is one of the box's system apps, whose icons are years old):
  * a layered picture of our own (scripts/tile-art), all drawn the same way, so the grid reads as one set. Third-party apps keep
- * their own TV banner; an app with only an icon gets that icon large on a ground of its own colour (TileArt.kt).
+ * their own TV banner; an app with only an icon gets a tile made from it: the icon's own ground carried on over the whole tile
+ * (TileArt.kt).
  */
 enum class Glyph { SETTINGS, FILES, MUSIC, VIDEO, PHOTOS, BROWSER, STORE, UPDATE, HOME, CAST, REMOTE, DISC, NETWORK, CLOCK, CALENDAR, CALCULATOR, DOWNLOAD, GAME, CAMERA, WEATHER, SEARCH, TV }
 
@@ -51,24 +52,63 @@ object TileLooks {
     /** short words only count whole ("tv", "ota"), longer ones also inside another ("filemanager") */
     private fun word(l: String, w: String): Boolean = if (w.length > 3) l.contains(w) else Regex("[^a-z]" + Regex.escape(w) + "[^a-z]").containsMatchIn(l)
 
-    /** the ground for an icon-only app: the icon's own average colour, kept in a range where a white label and the icon both read */
-    fun ground(px: IntArray): Pair<Int, Int> {
-        var r = 0.0; var g = 0.0; var b = 0.0; var w = 0.0
-        for (c in px) {
-            val a = (c ushr 24) / 255.0
-            if (a < 0.5) continue
-            val cr = (c shr 16) and 255; val cg = (c shr 8) and 255; val cb = c and 255
-            // colourful pixels decide; white and black areas of an icon say nothing about its colour
-            val sat = (maxOf(cr, cg, cb) - minOf(cr, cg, cb)) / 255.0
-            val k = a * (0.02 + sat * sat)
-            r += cr * k; g += cg * k; b += cb * k; w += k
+    /**
+     * An icon that is a filled shape (a square, a rounded square, a disc): the colours along its upper and lower edge, so the wide
+     * tile can carry on where the icon stops and the shape disappears into it. Null for a loose logo with nothing behind it, or an
+     * edge that is a picture. [px] is the icon at [n] x [n].
+     */
+    fun edge(px: IntArray, n: Int): Pair<Int, Int>? {
+        val rows = ArrayList<IntArray>()
+        val inset = maxOf(1, n / 24)
+        for (y in n / 5..n - 1 - n / 5 step maxOf(1, n / 24)) {
+            var l = 0; while (l < n && alpha(px[y * n + l]) < 250) l++
+            var r = n - 1; while (r >= 0 && alpha(px[y * n + r]) < 250) r--
+            if (r - l < n * 0.6) return null
+            val cl = px[y * n + l + inset]; val cr = px[y * n + r - inset]
+            if (alpha(cl) < 250 || alpha(cr) < 250 || far(cl, cr) > 48) return null
+            rows += intArrayOf((red(cl) + red(cr)) / 2, (green(cl) + green(cr)) / 2, (blue(cl) + blue(cr)) / 2)
         }
-        if (w <= 0.0) return 0xFF3A3D46.toInt() to 0xFF1B1D23.toInt()
-        val m = maxOf(r, g, b) / w
-        val lift = if (m < 1.0) 1.0 else (150.0 / m).coerceIn(0.4, 1.6)
-        fun mix(k: Double) = (0xFF shl 24) or (ch(r / w * lift * k) shl 16) or (ch(g / w * lift * k) shl 8) or ch(b / w * lift * k)
-        return mix(1.0) to mix(0.42)
+        if (rows.size < 4) return null
+        // a straight line through the rows, carried on to the icon's own top and bottom
+        val k = (rows.size - 1).toDouble(); val mean = k / 2
+        val top = IntArray(3); val bottom = IntArray(3)
+        for (c in 0..2) {
+            val avg = rows.sumOf { it[c].toDouble() } / rows.size
+            val slope = rows.withIndex().sumOf { (i, v) -> (i - mean) * (v[c] - avg) } / rows.indices.sumOf { (it - mean) * (it - mean) }
+            for ((i, v) in rows.withIndex()) if (kotlin.math.abs(avg + slope * (i - mean) - v[c]) > 28) return null
+            top[c] = Math.round(avg - slope * mean * 5 / 3).toInt().coerceIn(0, 255)
+            bottom[c] = Math.round(avg + slope * mean * 5 / 3).toInt().coerceIn(0, 255)
+        }
+        return rgb(top) to rgb(bottom)
     }
 
+    /** the ground for a loose logo: clean white under a colourful or dark one, its own colour (or charcoal) under a pale one */
+    fun ground(px: IntArray): Pair<Int, Int> {
+        var r = 0.0; var g = 0.0; var b = 0.0; var w = 0.0; var pale = 0; var n = 0
+        for (c in px) {
+            if (alpha(c) < 128) continue
+            val cr = red(c); val cg = green(c); val cb = blue(c)
+            n++
+            if (cr * 0.21 + cg * 0.72 + cb * 0.07 > 200) pale++
+            // colourful pixels decide; white and black areas of an icon say nothing about its colour
+            val sat = (maxOf(cr, cg, cb) - minOf(cr, cg, cb)) / 255.0
+            val k = if (sat < 0.15) 0.0 else sat * sat
+            r += cr * k; g += cg * k; b += cb * k; w += k
+        }
+        if (n == 0) return CHARCOAL
+        if (pale < n * 0.4) return 0xFFFFFFFF.toInt() to 0xFFE4E7EE.toInt()
+        if (w < n * 0.02) return CHARCOAL
+        val lift = 190.0 / maxOf(r, g, b) * w
+        fun mix(k: Double) = rgb(intArrayOf(ch(r / w * lift * k), ch(g / w * lift * k), ch(b / w * lift * k)))
+        return mix(1.0) to mix(0.55)
+    }
+
+    private val CHARCOAL = 0xFF3A3D46.toInt() to 0xFF15161A.toInt()
+    private fun alpha(c: Int) = c ushr 24
+    private fun red(c: Int) = (c shr 16) and 255
+    private fun green(c: Int) = (c shr 8) and 255
+    private fun blue(c: Int) = c and 255
+    private fun far(a: Int, b: Int) = maxOf(kotlin.math.abs(red(a) - red(b)), kotlin.math.abs(green(a) - green(b)), kotlin.math.abs(blue(a) - blue(b)))
+    private fun rgb(v: IntArray) = (0xFF shl 24) or (v[0] shl 16) or (v[1] shl 8) or v[2]
     private fun ch(v: Double) = Math.round(v).toInt().coerceIn(0, 255)
 }

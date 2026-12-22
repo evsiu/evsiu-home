@@ -36,12 +36,16 @@ class TileArt(val back: Bitmap, val front: Bitmap?, val frost: Frost?) {
             val pm = c.packageManager
             if (HomeLink.MEDIA_PACKAGES.contains(pkg)) return stamp(c, w, h)
             TileLooks.forApp(pkg, label)?.let { return glyph(c, it, w, h) }
-            banner(c, pm, pkg)?.let { d ->
+            val banner = banner(c, pm, pkg)
+            val icon = Demo.icon(pkg) ?: icon(pm, pkg)
+            // a banner made for old 720p boxes is blurry on a 4K TV: the app's layered icon, when it has one, makes the sharper tile
+            val soft = (banner as? android.graphics.drawable.BitmapDrawable)?.bitmap?.let { it.width < 480 } == true
+            banner?.takeUnless { soft && layered(icon) }?.let { d ->
                 val b = blank(w, h)
                 cover(Canvas(b), d, w, h)
                 return done(b, null)
             }
-            return icon(c, pm, pkg, w, h)
+            return icon(c, icon, w, h)
         }
 
         /** a folder's tile: its first four apps' pictures in a 2 x 2 on dark glass */
@@ -78,7 +82,7 @@ class TileArt(val back: Bitmap, val front: Bitmap?, val frost: Frost?) {
             c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
         }
 
-        /** one of our own tiles (scripts/tile-art): the ground with the rear glass, and the piece in front of it */
+        /** one of our own tiles (scripts/tile-art): the ground, and the mark that lifts off it */
         private fun glyph(c: Context, g: Glyph, w: Int, h: Int): TileArt {
             val (back, front) = pictures(g)
             fun layer(res: Int) = blank(w, h).also { b -> c.getDrawable(res)?.let { cover(Canvas(b), it, w, h) } }
@@ -145,33 +149,49 @@ class TileArt(val back: Bitmap, val front: Bitmap?, val frost: Frost?) {
             d.draw(c)
         }
 
-        private fun icon(c: Context, pm: PackageManager, pkg: String, w: Int, h: Int): TileArt {
+        private fun icon(pm: PackageManager, pkg: String): Drawable? {
             val info = try { pm.getApplicationInfo(pkg, 0) } catch (_: Exception) { null }
-            val d = info?.icon?.takeIf { it != 0 }?.let { sharp(pm, pkg, it) } ?: try { pm.getApplicationIcon(pkg) } catch (_: Exception) { null }
+            return info?.icon?.takeIf { it != 0 }?.let { sharp(pm, pkg, it) } ?: try { pm.getApplicationIcon(pkg) } catch (_: Exception) { null }
+        }
+
+        private fun layered(d: Drawable?) = Build.VERSION.SDK_INT >= 26 && d is AdaptiveIconDrawable && d.foreground != null && d.background != null
+
+        /** a TV tile for any app that only brings a phone icon (most of Google Play): the icon's ground fills the tile, its mark stands large on it */
+        private fun icon(c: Context, d: Drawable?, w: Int, h: Int): TileArt {
+            if (d == null) return glyph(c, Glyph.TV, w, h)
             val b = blank(w, h)
             val bc = Canvas(b)
-            if (d == null) return glyph(c, Glyph.TV, w, h)
-            if (Build.VERSION.SDK_INT >= 26 && d is AdaptiveIconDrawable && d.foreground != null) {
-                // a layered icon: its own ground fills the whole wide tile, its own picture stands in the middle
-                val side = (h * 1.3f).toInt()
-                val bg = d.background
-                if (bg != null) { bg.setBounds((w - w * 3 / 2) / 2, (h - w * 3 / 2) / 2, (w + w * 3 / 2) / 2, (h + w * 3 / 2) / 2); bg.draw(bc) } else ground(bc, w, h, 0xFF3A3D46.toInt(), 0xFF1B1D23.toInt())
-                val f = blank(w, h)
+            val f = blank(w, h)
+            if (Build.VERSION.SDK_INT >= 26 && d is AdaptiveIconDrawable && d.foreground != null && d.background != null) {
+                // Google Play's own two layers; of the 108 dp square 72 are meant to be seen
+                val side = (h * 1.4f).toInt()
+                flat(bc, w, h, 0xFFFFFFFF.toInt(), 0xFFE4E7EE.toInt())
+                val wide = w * 3 / 2
+                d.background.setBounds((w - wide) / 2, (h - wide) / 2, (w + wide) / 2, (h + wide) / 2)
+                d.background.draw(bc)
                 d.foreground.setBounds((w - side) / 2, (h - side) / 2, (w + side) / 2, (h + side) / 2)
                 d.foreground.draw(Canvas(f))
                 return done(b, f)
             }
-            val small = blank(48, 48)
-            d.setBounds(0, 0, 48, 48); d.draw(Canvas(small))
-            val px = IntArray(48 * 48).also { small.getPixels(it, 0, 48, 0, 0, 48, 48) }
-            val (top, bottom) = TileLooks.ground(px)
-            ground(bc, w, h, top, bottom)
-            val f = blank(w, h)
-            val s = (h * 0.6f).toInt()
+            val n = 96
+            val small = blank(n, n)
+            d.setBounds(0, 0, n, n); d.draw(Canvas(small))
+            val px = IntArray(n * n).also { small.getPixels(it, 0, n, 0, 0, n, n) }
             (d as? android.graphics.drawable.BitmapDrawable)?.setFilterBitmap(true)
-            d.setBounds((w - s) / 2, (h - s) / 2, (w + s) / 2, (h + s) / 2)
+            val edge = TileLooks.edge(px, n)
+            // a filled square or disc grows to the tile's height and melts into the same colours left and right of it; a loose logo stands free
+            val s = if (edge != null) h else (h * 0.68f).toInt()
+            val (top, bottom) = edge ?: TileLooks.ground(px)
+            flat(bc, w, h, top, bottom)
+            d.setBounds((w - s) / 2, (h - s) / 2, (w - s) / 2 + s, (h - s) / 2 + s)
             d.draw(Canvas(f))
             return done(b, f)
+        }
+
+        private fun flat(c: Canvas, w: Int, h: Int, top: Int, bottom: Int) {
+            val p = Paint(Paint.DITHER_FLAG)
+            p.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), top, bottom, Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
         }
 
         private fun done(back: Bitmap, front: Bitmap?): TileArt {

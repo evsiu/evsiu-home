@@ -19,7 +19,7 @@ UP=DPAD_UP; DOWN=DPAD_DOWN; LEFT=DPAD_LEFT; RIGHT=DPAD_RIGHT; OK=DPAD_CENTER
 adb install -r -g "$apk"
 adb shell cmd package set-home-activity com.evsiu.home/.HomeActivity
 adb logcat -c
-apps='com.evsiu.cinema.tv=evsiu Media;com.google.android.youtube.tv=YouTube;com.zidoo.music=Zidoo Music;com.android.tv.settings=Settings;com.zidoo.zidoofile=File Manager;com.zidoo.poster=Movie Center;com.android.gallery=Photos;com.android.browser=Browser;com.zidoo.update=System Update;com.zidoo.cast=Screen Cast;com.zidoo.remote=Remote Control;com.zidoo.store=App Store;com.android.calendar=Calendar'
+apps='com.evsiu.cinema.tv=evsiu Media;com.google.android.youtube.tv=YouTube;com.zidoo.music=Zidoo Music;com.android.tv.settings=Settings;com.zidoo.zidoofile=File Manager;com.zidoo.poster=Movie Center;com.android.gallery=Photos;com.android.browser=Browser;com.zidoo.update=System Update;com.zidoo.cast=Screen Cast;com.zidoo.remote=Remote Control;com.zidoo.store=App Store;com.android.calendar=Calendar;demo.icon.square=Tidewave;demo.icon.logo=Verdant;demo.icon.layered=Wavelength'
 adb shell "am start -W -n com.evsiu.home/.HomeActivity --es demoServer http://10.0.2.2:4320 --es demoApps '$apps'"
 sleep 9
 is "Ana"; shot 00-whos-watching-on-wake   # the emulator has just booted, which counts as waking up
@@ -34,8 +34,10 @@ is "Movie Center" $LEFT
 is "System Update" $DOWN; sleep 1; shot 04-last-row
 is "Who's watching" MENU; sleep 1; shot 04b-control-center-over-apps
 is "System Update" BACK
-is "System Update" $DOWN
-is "Browser" $UP $LEFT $LEFT
+is "Verdant" $RIGHT $RIGHT
+is "Wavelength" $DOWN; sleep 1; shot 04c-tiles-made-from-phone-icons
+is "Wavelength" $DOWN
+is "Browser" $UP $UP
 is "evsiu Media" $UP
 is "Resume" $UP; sleep 1; shot 05-top-shelf
 is "More info" $RIGHT

@@ -1,5 +1,5 @@
-// Draws the system apps' tile pictures (art.js) into app/src/main/res/drawable-nodpi/t_<name>_b.webp (ground and rear glass) and
-// t_<name>_f.webp (the piece that lifts on focus). Run by hand after changing art.js: node scripts/tile-art/render.js
+// Draws the system apps' tile pictures (art.js) into app/src/main/res/drawable-nodpi/t_<name>_b.webp (the ground) and
+// t_<name>_f.webp (the mark that lifts on focus). Run by hand after changing art.js: node scripts/tile-art/render.js
 const { chromium } = require('playwright'); const fs = require('fs'); const path = require('path');
 const art = require('./art.js');
 const out = path.join(__dirname, '../../app/src/main/res/drawable-nodpi');

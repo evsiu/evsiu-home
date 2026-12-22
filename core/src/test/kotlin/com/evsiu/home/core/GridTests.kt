@@ -69,12 +69,34 @@ class TileLookTest {
         assertNull(TileLooks.forApp("com.zidoo.xyz", "Xyz"))
     }
 
+    /** a 48 x 48 icon: [at] gives the colour of a pixel */
+    private fun icon(at: (Int, Int) -> Long) = IntArray(48 * 48) { at(it % 48, it / 48).toInt() }
+
     @Test
-    fun groundFollowsTheIconsColour() {
-        val (top, bottom) = TileLooks.ground(intArrayOf(0xFFFFFFFF.toInt(), 0xFFE01020.toInt(), 0xFFE01020.toInt(), 0x00000000))
-        val r = (top shr 16) and 255
-        assertTrue(r > 120 && r > (top and 255) * 2, "red ground")
-        assertTrue(((bottom shr 16) and 255) < r, "darker at the bottom")
+    fun aFilledIconCarriesOnOverTheTile() {
+        val flat = icon { x, y -> if (x in 16..31 && y in 16..31) 0xFFFFFFFF else 0xFF2060C0 }
+        assertEquals(0xFF2060C0.toInt() to 0xFF2060C0.toInt(), TileLooks.edge(flat, 48))
+        val disc = icon { x, y -> if ((x - 23.5) * (x - 23.5) + (y - 23.5) * (y - 23.5) < 23 * 23) 0xFF20A050 else 0 }
+        assertEquals(0xFF20A050.toInt(), TileLooks.edge(disc, 48)?.first)
+        val fade = icon { _, y -> 0xFF000000 or ((200L - y * 2) shl 16) or 0x2040 }
+        val (top, bottom) = TileLooks.edge(fade, 48)!!
+        assertTrue(((top shr 16) and 255) in 192..204 && ((bottom shr 16) and 255) in 100..112, "the fade runs on: %x %x".format(top, bottom))
+    }
+
+    @Test
+    fun aLooseLogoOrAPictureHasNoEdge() {
+        assertNull(TileLooks.edge(icon { x, y -> if (x in 18..29 && y in 6..41) 0xFFE01020 else 0 }, 48))
+        assertNull(TileLooks.edge(icon { x, _ -> if (x < 24) 0xFFE01020 else 0xFF1020E0 }, 48))
+        assertNull(TileLooks.edge(icon { _, y -> if (y % 12 < 6) 0xFFFFFFFF else 0xFF000000 }, 48))
+        assertNull(TileLooks.edge(IntArray(48 * 48), 48))
+    }
+
+    @Test
+    fun groundUnderALooseLogo() {
+        assertEquals(0xFFFFFFFF.toInt(), TileLooks.ground(intArrayOf(0xFFE01020.toInt(), 0)).first, "a red logo stands on white")
+        assertEquals(0xFF3A3D46.toInt(), TileLooks.ground(intArrayOf(0xFFFFFFFF.toInt())).first, "a white one on charcoal")
+        val (top, _) = TileLooks.ground(intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 0xFFE01020.toInt()))
+        assertTrue(((top shr 16) and 255) > 150 && (top and 255) < 60, "a white and red one on its red")
         assertEquals(0xFF3A3D46.toInt(), TileLooks.ground(intArrayOf(0)).first)
     }
 }
