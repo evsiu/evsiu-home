@@ -27,13 +27,19 @@ app; adb shell am crash $APP;                                after "an app opene
 app; adb shell input keyevent BACK BACK BACK;                after "an app was closed with Back" home
 app; adb shell am crash $ME;                                 after "evsiu Home crashed behind an app"
 default; adb shell input keyevent HOME; sleep 3; adb shell am crash $ME; after "evsiu Home crashed on screen" home 8
-default; adb shell input keyevent HOME; sleep 3; adb install -r -g "$apk" > /dev/null; after "evsiu Home was updated" home 8
+default; adb shell input keyevent HOME; sleep 3; adb install -r -g "$apk" > /dev/null; after "evsiu Home was updated" "" 8 # (Android shows the last app)
 default; adb install -r -g "$rival" > /dev/null;             after "the box's own home was updated"
 default; adb shell input keyevent HOME; sleep 2
 adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME -p $RIVAL > /dev/null; sleep 3
 app; adb shell am crash $APP;                                after "an app opened from the box's own home crashed" "" 5
 adb shell input keyevent HOME;                               after "then Home pressed" home
 app; adb shell am crash $APP;                                after "an app opened from evsiu Home crashed after that" home
+# a build that crashes at every start goes to Android as before, so the box can always show a home screen
+default; adb shell input keyevent HOME; sleep 3
+for i in 1 2 3 4; do adb shell am crash $ME; sleep 4; done
+d="$(def)"; if [[ "$d" == $ME/* ]]; then say "FAIL  four crashes in a row: still the default, the box could be stuck"; fails=$((fails + 1)); else say "ok    four crashes in a row: Android decides ($d)"; fi
+sleep 62 # (those crashes no longer count)
 default; adb reboot; adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 2; done; after "the box was switched off and on" home 25
+adb logcat -d | grep -E "evsiuHome|Clearing package preferred" | tail -20 | tee -a "$out/home-default.txt"
 say "$fails failed"
 [ "$fails" = 0 ]
