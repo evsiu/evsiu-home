@@ -29,6 +29,7 @@ import com.evsiu.home.core.home.Dock
 import com.evsiu.home.core.home.Folders
 import com.evsiu.home.core.home.Shelf
 import com.evsiu.home.core.home.ShelfItem
+import com.evsiu.home.core.home.SoundOutput
 import com.evsiu.home.core.home.Trailer
 import com.evsiu.home.core.home.Who
 import com.evsiu.home.core.home.WhoIsWatching
@@ -85,7 +86,13 @@ class HomeActivity : TvActivity() {
     private lateinit var dockGlass: GlassView
     private lateinit var label: TextView
     private lateinit var updateNote: TextView
-    private val updateSeen: (HomeUpdate.State) -> Unit = { st -> updateNote.animate().alpha(if (st is HomeUpdate.State.Available) 1f else 0f).setDuration(400).start() }
+    private val updateSeen: (HomeUpdate.State) -> Unit = { st -> updateWaits = st is HomeUpdate.State.Available; drawNote() }
+    private var updateWaits = false
+    private var soundWrong = false
+    /** sound going to the optical or analog plug = silence on a TV setup: said here, above the update note (core/home/SoundOutput.kt) */
+    private val soundCheck = Runnable {
+        io.execute { val wrong = SoundOutput.silentOverHdmi(Box.soundOutput()); main.post { soundWrong = wrong; drawNote() } }
+    }
     private var panel: ControlPanel? = null
 
     private var apps: List<AppEntry> = emptyList()
@@ -141,11 +148,20 @@ class HomeActivity : TvActivity() {
         super.onResume()
         HomeUpdate.resumed(this)
         HomeUpdate.listen(updateSeen)
+        // at once, and again when the box's own service has started (just after a boot it doesn't answer yet)
+        main.post(soundCheck)
+        main.postDelayed(soundCheck, 20_000)
         loadApps()
         loadShelf()
         main.removeCallbacks(advance)
         main.postDelayed(advance, ADVANCE_MS)
         maybeAskWho()
+    }
+
+    private fun drawNote() {
+        if (soundWrong) updateNote.text = "No sound over HDMI  ·  In the Zidoo's Settings > Audio, set the output to HDMI"
+        else if (updateWaits) updateNote.text = "Update ready  ·  press Menu"
+        updateNote.animate().alpha(if (soundWrong || updateWaits) 1f else 0f).setDuration(400).start()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -159,6 +175,7 @@ class HomeActivity : TvActivity() {
         stopSaver()
         DiagSender.flushFrames()
         HomeUpdate.unlisten(updateSeen)
+        main.removeCallbacks(soundCheck)
         main.removeCallbacks(advance)
         endMove()
         super.onPause()

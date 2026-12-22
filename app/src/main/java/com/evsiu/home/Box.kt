@@ -7,10 +7,11 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import com.evsiu.home.core.home.BoxPower
+import com.evsiu.home.core.home.SoundOutput
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Sleep through the Zidoo's own control service on the box (core/home/BoxPower.kt). Blocking: call it off the main thread. */
+/** Sleep and the sound plug, through the Zidoo's own control service on the box (core/home/BoxPower.kt). Blocking: call it off the main thread. */
 object Box {
     fun sleepNow(): Boolean {
         val url = BoxPower.keyUrl(BoxPower.STANDBY) ?: return false
@@ -20,6 +21,13 @@ object Box {
             try { c.responseCode == 200 && BoxPower.accepted(c.inputStream.bufferedReader().use { it.readText() }) } finally { c.disconnect() }
         } catch (_: Exception) { false }
     }
+
+    /** the plug the box sends its sound to, or null when it doesn't say (core/home/SoundOutput.kt). Only reads. */
+    fun soundOutput(): String? = try {
+        val c = URL(SoundOutput.URL).openConnection() as HttpURLConnection
+        c.connectTimeout = 1500; c.readTimeout = 3000
+        try { if (c.responseCode == 200) SoundOutput.selected(c.inputStream.bufferedReader().use { it.readText() }) else null } finally { c.disconnect() }
+    } catch (_: Exception) { null }
 }
 
 /** the sleep timer (Control Center): one alarm, kept by the system while evsiu Home is in the background */
