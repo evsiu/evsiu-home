@@ -160,6 +160,7 @@ class HomeActivity : TvActivity() {
         // diagnostics to evsiu Media's server (DiagSender.kt): crashes, freezes with the main thread's stack, frame times
         val link = MediaLink(applicationContext)
         DiagSender.start(applicationContext) { link.config()?.let { c -> c.server?.let { it to c.session } } }
+        DefaultHome.guard(applicationContext)
         DiagSender.screen = "home"
         u = resources.displayMetrics.widthPixels / 1920f
         images = HomeImages({ url -> allowed(url) }, resources.displayMetrics.widthPixels.coerceAtMost(MAX_ART_W), java.io.File(cacheDir, "art"))
@@ -193,7 +194,10 @@ class HomeActivity : TvActivity() {
         main.removeCallbacks(advance)
         main.postDelayed(advance, ADVANCE_MS)
         maybeAskWho()
+        main.postDelayed(defaultCheck, 1_500) // after the first frames
     }
+
+    private val defaultCheck = Runnable { if (hasWindowFocus() && DefaultHome.check(this) && !overlayUp()) DefaultHome.ask(this) }
 
     private fun drawNote() {
         if (soundWrong) updateNote.text = "No sound over HDMI  ·  In the Zidoo's Settings > Audio, set the output to HDMI"
@@ -213,6 +217,7 @@ class HomeActivity : TvActivity() {
         DiagSender.flushFrames()
         HomeUpdate.unlisten(updateSeen)
         main.removeCallbacks(soundCheck)
+        main.removeCallbacks(defaultCheck)
         main.removeCallbacks(advance)
         main.removeCallbacks(shelfAgain)
         endMove()

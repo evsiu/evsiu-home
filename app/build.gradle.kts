@@ -17,7 +17,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.evsiu.home"
+        applicationId = prop("evsiu.applicationId", "EVSIU_APPLICATION_ID", "com.evsiu.home") // another id only for the stand-in home of scripts/home-default-check.sh
         minSdk = 25
         targetSdk = 36
         versionCode = prop("evsiu.versionCode", "EVSIU_VERSION_CODE", "1").toInt()

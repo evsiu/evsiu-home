@@ -50,6 +50,17 @@ class HomePrefs(context: Context) {
     var order: List<String>
         get() = sp.getString("order", null)?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
         set(v) = sp.edit().putString("order", v.joinToString(",")).apply()
+    /** when evsiu Home crashed last (core/home/HomeKeeper.kt); written at once, the process is about to end */
+    var crashes: List<Long>
+        get() = com.evsiu.home.core.home.HomeKeeper.parse(sp.getString("crashes", null))
+        @android.annotation.SuppressLint("ApplySharedPref") set(v) { sp.edit().putString("crashes", com.evsiu.home.core.home.HomeKeeper.format(v)).commit() }
+    /** evsiu Home has been the box's home screen; and whether losing that has been asked about already */
+    var wasDefault: Boolean
+        get() = sp.getBoolean("wasDefault", false)
+        set(v) = sp.edit().putBoolean("wasDefault", v).apply()
+    var askedDefault: Boolean
+        get() = sp.getBoolean("askedDefault", false)
+        set(v) = sp.edit().putBoolean("askedDefault", v).apply()
     /** minutes without a key before evsiu Home shows the screensaver itself (core/home/Aerials.kt CHOICES; 0 = never) */
     var saverMin: Int
         get() = sp.getInt("saverMin", com.evsiu.home.core.home.Aerials.DEFAULT_MIN)
