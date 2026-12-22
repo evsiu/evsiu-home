@@ -110,7 +110,9 @@ check() { curl -fs "http://127.0.0.1:4320/check/$1"; }
 check "set?previews=1" > /dev/null
 is "Apple Music" $RIGHT
 is "evsiu Media" $LEFT; sleep 14; shot 14-preview-playing
-key $RIGHT; key $RIGHT; sleep 6
+key $RIGHT; key $RIGHT
+# the report goes out in batches, up to 30 s after the preview stopped
+for i in $(seq 1 20); do check diag | grep -q 'home-trailer' && break; sleep 2; done
 if check diag | grep -q 'home-trailer' && ! check diag | grep 'home-trailer' | grep -q '"error"'; then say "ok    preview played: $(check diag | grep -o '"firstFrameMs":[0-9-]*' | tail -1)"
 else say "FAIL  preview: $(check diag | grep 'home-trailer' | tail -1 | cut -c1-900)"; fails=$((fails + 1)); fi
 # a start while the server is away shows last time's shelf; signed out says so on evsiu Media's own colours
