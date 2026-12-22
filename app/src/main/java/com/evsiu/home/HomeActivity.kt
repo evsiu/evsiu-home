@@ -34,8 +34,6 @@ import com.evsiu.home.core.home.TileLooks
 import com.evsiu.home.core.home.Trailer
 import com.evsiu.home.core.home.Who
 import com.evsiu.home.core.home.WhoIsWatching
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.Executors
 
 /**
@@ -772,16 +770,9 @@ class HomeActivity : TvActivity() {
                 server = at
                 main.post { if (!isFinishing) HomeUpdate.check(this, at, force = false) } // at most every ~6 h
                 try {
-                    val c = URL("$at/api/home").openConnection() as HttpURLConnection
-                    c.connectTimeout = 6000; c.readTimeout = 12000
-                    c.setRequestProperty("Accept", "application/json")
-                    cfg.session?.let { c.setRequestProperty("x-evsiu-session", it) }
-                    try {
-                        when (c.responseCode) {
-                            200 -> list = Shelf.parse(c.inputStream.bufferedReader().use { it.readText() }, at)
-                            401, 403 -> why = Lack.SIGNED_OUT
-                        }
-                    } finally { c.disconnect() }
+                    val r = Http.home(at, cfg.session)
+                    if (r.body != null) list = Shelf.parse(r.body, at)
+                    else if (r.code == 401 || r.code == 403) why = Lack.SIGNED_OUT
                 } catch (_: Exception) { }
             }
             val got = list
@@ -805,12 +796,7 @@ class HomeActivity : TvActivity() {
 
     /** who is watching, for the capsule at the top right (net thread) */
     private fun profile(at: String, session: String?) {
-        val people = try {
-            val c = URL(at + WhoIsWatching.PATH).openConnection() as HttpURLConnection
-            c.connectTimeout = 5000; c.readTimeout = 8000
-            session?.let { c.setRequestProperty("x-evsiu-session", it) }
-            try { if (c.responseCode == 200) WhoIsWatching.parse(c.inputStream.bufferedReader().use { it.readText() }, at) else return } finally { c.disconnect() }
-        } catch (_: Exception) { return }
+        val people = Http.people(at, session) ?: return
         val id = prefs.pendingWho ?: prefs.lastWho
         val p = people.firstOrNull { it.id == id } ?: people.singleOrNull()
         main.post { if (!isFinishing) status.person(p, images) }
@@ -1004,7 +990,7 @@ class HomeActivity : TvActivity() {
         if (k == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event) // TvActivity: onBack (predictive back on API 33+)
         if (event.action == KeyEvent.ACTION_DOWN) {
             // the trailer slid the app row away: the first press only brings it back (the trailer keeps playing)
-            if (dockAway && k != KeyEvent.KEYCODE_BACK) { dockBack(); return true }
+            if (dockAway) { dockBack(); return true }
             panel?.let { p -> if (p.key(event)) return true }
             if (moving != null) {
                 when (k) {
@@ -1091,9 +1077,9 @@ class HomeActivity : TvActivity() {
 
     private fun scheduleTrailer(it: ShelfItem) {
         trailerFor = it
-        val seq = ++trailerSeq
+        trailerSeq++
         main.removeCallbacks(startTrailer)
-        main.postDelayed({ if (seq == trailerSeq) startTrailer.run() }, Trailer.DELAY_MS)
+        main.postDelayed(startTrailer, Trailer.DELAY_MS)
     }
 
     private fun cancelTrailer() {
@@ -1115,11 +1101,7 @@ class HomeActivity : TvActivity() {
             for (n in 0..Trailer.RETRIES) {
                 if (seq != trailerSeq) return@execute
                 st = try {
-                    val c = URL(srv + Trailer.statusPath(it.kind, it.id, h, vp9)).openConnection() as HttpURLConnection
-                    c.connectTimeout = 5000; c.readTimeout = 10000
-                    c.setRequestProperty("Accept", "application/json")
-                    cfg.session?.let { s -> c.setRequestProperty("x-evsiu-session", s) }
-                    try { if (c.responseCode == 200) Trailer.parse(c.inputStream.bufferedReader().use { r -> r.readText() }, srv) else Trailer.Status.None } finally { c.disconnect() }
+                    Http.get(srv + Trailer.statusPath(it.kind, it.id, h, vp9), cfg.session).body?.let { b -> Trailer.parse(b, srv) } ?: Trailer.Status.None
                 } catch (_: Exception) { Trailer.Status.None }
                 if (st !is Trailer.Status.Pending) break
                 Thread.sleep(Trailer.RETRY_MS)
@@ -1359,14 +1341,7 @@ class HomeActivity : TvActivity() {
         askingWho = true
         io.execute {
             val cfg = media.config()
-            val srv = cfg?.server
-            val people = if (srv == null) emptyList() else try {
-                val c = URL(srv + WhoIsWatching.PATH).openConnection() as HttpURLConnection
-                c.connectTimeout = 5000; c.readTimeout = 8000
-                c.setRequestProperty("Accept", "application/json")
-                cfg.session?.let { s -> c.setRequestProperty("x-evsiu-session", s) }
-                try { if (c.responseCode == 200) WhoIsWatching.parse(c.inputStream.bufferedReader().use { it.readText() }, srv) else emptyList() } finally { c.disconnect() }
-            } catch (_: Exception) { emptyList() }
+            val people = cfg?.server?.let { Http.people(it, cfg.session) }.orEmpty()
             main.post {
                 askingWho = false
                 if (isFinishing || who != null) return@post
@@ -1488,6 +1463,5 @@ class HomeActivity : TvActivity() {
         val RETRY_S = intArrayOf(3, 6, 12, 30, 60)
         /** artwork is decoded at the screen's width (full quality on a 4K UI), never wider than 4K */
         const val MAX_ART_W = 3840
-
     }
 }

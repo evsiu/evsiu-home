@@ -13,7 +13,6 @@ object Diag {
     const val PATH = "/api/diag"
     /** the server takes up to 192 KB of body; stay well under it */
     const val MAX_BODY_CHARS = 150_000
-    const val KIND_LOG = "log"
     const val KIND_CRASH = "crash"
     const val KIND_ANR = "anr"
     const val KIND_FREEZE = "freeze"

@@ -1,6 +1,6 @@
 package com.evsiu.home.core
 
-import java.io.ByteArrayInputStream
+import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -76,7 +76,7 @@ class AppUpdateTest {
     @Test
     fun hashesAndVerifiesTheDownload() {
         val data = "hello".toByteArray()
-        val h = AppUpdate.sha256Hex(ByteArrayInputStream(data))
+        val h = AppUpdate.hex(MessageDigest.getInstance("SHA-256").digest(data))
         assertEquals("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", h)
         assertIs<AppUpdate.Verify.Ok>(AppUpdate.verify(5, h.uppercase(), 5, h))
         assertIs<AppUpdate.Verify.Bad>(AppUpdate.verify(5, h, 4, h))
@@ -87,27 +87,8 @@ class AppUpdateTest {
 
     @Test
     fun progressText() {
-        assertEquals("12.3 MB", AppUpdate.megabytes(12_900_000))
-        assertEquals("0.0 MB", AppUpdate.megabytes(0))
         assertEquals(-1, AppUpdate.percent(5, 0))
         assertEquals(50, AppUpdate.percent(5, 10))
         assertEquals(100, AppUpdate.percent(11, 10))
-    }
-
-    @Test
-    fun engineSwitch() {
-        val gecko = assertIs<AppUpdate.Parsed.Ok>(AppUpdate.parse(base, body("\"engine\":\"gecko\""))).info
-        assertEquals("gecko", gecko.engine)
-        assertEquals(null, assertIs<AppUpdate.Parsed.Ok>(AppUpdate.parse(base, body("\"engine\":\"other\""))).info.engine)
-        // same version, other engine: offered (the one-time move to the build with its own engine)
-        assertTrue(AppUpdate.isOfferable(gecko, 57, "com.evsiu.cinema.tv", 30, installedEngine = "standard"))
-        // never an older build of the other engine, and the same engine needs a newer version
-        assertFalse(AppUpdate.isOfferable(gecko, 58, "com.evsiu.cinema.tv", 30, installedEngine = "standard"))
-        assertFalse(AppUpdate.isOfferable(gecko, 57, "com.evsiu.cinema.tv", 30, installedEngine = "gecko"))
-        // the box decides: web view 83 wants gecko, a modern one stays standard, a gecko install stays gecko
-        assertEquals("gecko", AppUpdate.wantedEngine("standard", "83.0.4103.120"))
-        assertEquals("standard", AppUpdate.wantedEngine("standard", "142.0.7444.0"))
-        assertEquals("standard", AppUpdate.wantedEngine("standard", null))
-        assertEquals("gecko", AppUpdate.wantedEngine("gecko", "142.0.7444.0"))
     }
 }

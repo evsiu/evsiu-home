@@ -1,17 +1,7 @@
 package com.evsiu.home.core
 
-/**
- * First run: which evsiu Media server the TV uses. Same rules as the Tizen package (web/src/app/ServerSetup.tsx
- * `checkServer`): the BFF must answer `/api/config` in live mode, and an address that reaches it through the
- * Cloudflare tunnel (`via: "tunnel"` or `streaming: false`) is refused, because video must not stream through the
- * tunnel (home upload + Cloudflare's terms). At home use the LAN address or split-horizon media.evsiu.com; away, Tailscale.
- */
+/** The address of the evsiu Media server, as typed or as another address on it. */
 object ServerCheck {
-    sealed class Result {
-        data class Ok(val base: String, val serverName: String, val version: String) : Result()
-        data class Refused(val message: String) : Result()
-    }
-
     /**
      * "192.168.1.20:8095" → "http://192.168.1.20:8095"; "media.evsiu.com" → "https://media.evsiu.com";
      * trailing slashes and paths are dropped (the web app lives at the root). Returns null when it can't be an address.
@@ -46,28 +36,7 @@ object ServerCheck {
         return p.size == 4 && p.all { it.toIntOrNull()?.let { n -> n in 0..255 && it == n.toString() } == true }
     }
 
-    /** private / Tailscale ranges: plain HTTP to these is fine (network_security_config allows cleartext) */
-    fun isPrivateHost(h: String): Boolean {
-        if (!isIpv4(h)) return h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".home.arpa") || h.endsWith(".ts.net") || !h.contains('.')
-        val (a, b) = h.split('.').map { it.toInt() }.let { it[0] to it[1] }
-        return a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168) || (a == 100 && b in 64..127) || a == 127
-    }
-
-    /** Interpret the body of GET <base>/api/config (status already 200). */
-    fun interpret(base: String, httpStatus: Int, body: String?): Result {
-        if (httpStatus != 200) return Result.Refused("The server answered $httpStatus.")
-        val cfg = try {
-            Json.parse(body ?: "").obj()
-        } catch (_: IllegalArgumentException) {
-            null
-        } ?: return Result.Refused("That address answered, but not like an evsiu Media server.")
-        if (cfg.str("mode") != "live") return Result.Refused("That server runs in demo mode (MODE=mock).")
-        if (cfg.str("via") == "tunnel" || cfg.bool("streaming") == false)
-            return Result.Refused("This address goes through the Cloudflare tunnel, so video can’t stream. Use the home-network address, e.g. http://192.168.1.20:8473, or https://media.evsiu.com with the AdGuard DNS rewrite.")
-        return Result.Ok(base, cfg.str("serverName") ?: "evsiu Media", cfg.str("version") ?: "")
-    }
-
-    /** the WebView may only navigate inside the chosen server (the JS bridge is exposed to that origin only) */
+    /** is [url] on the server [base]? (an update is only ever downloaded from there) */
     fun sameOrigin(base: String, url: String): Boolean {
         val b = normalize(base) ?: return false
         if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return false

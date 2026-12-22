@@ -66,20 +66,17 @@ object HomeUpdate {
         set(State.Checking)
         io.execute {
             val r = try {
-                val c = URL("$server/api/app/android/latest?engine=home").openConnection() as HttpURLConnection
-                try {
-                    c.connectTimeout = 6000; c.readTimeout = 8000
-                    when (c.responseCode) {
-                        200 -> AppUpdate.parse(server, c.inputStream.bufferedReader().use { it.readText() })
-                        404 -> null
-                        else -> AppUpdate.Parsed.Bad("HTTP ${c.responseCode}")
-                    }
-                } finally { c.disconnect() }
+                val a = Http.get("$server/api/app/android/latest?engine=home", connectMs = 6000, readMs = 8000)
+                when {
+                    a.body != null -> AppUpdate.parse(server, a.body)
+                    a.code == 404 -> null
+                    else -> AppUpdate.Parsed.Bad("HTTP ${a.code}")
+                }
             } catch (e: Exception) { AppUpdate.Parsed.Bad(e.javaClass.simpleName) }
             if (r !is AppUpdate.Parsed.Bad) sp.edit().putLong("updateCheck", System.currentTimeMillis()).apply()
             set(when (r) {
                 is AppUpdate.Parsed.Ok ->
-                    if (AppUpdate.isOfferable(r.info, installedCode(app), app.packageName, Build.VERSION.SDK_INT, "home")) State.Available(r.info)
+                    if (AppUpdate.isOfferable(r.info, installedCode(app), app.packageName, Build.VERSION.SDK_INT)) State.Available(r.info)
                     else State.UpToDate(installedName(app))
                 null -> if (force) State.Failed("No evsiu Home update has been published yet", null) else State.UpToDate(installedName(app))
                 is AppUpdate.Parsed.Bad -> if (force) State.Failed("Couldn't reach the server (${r.reason})", null) else before
