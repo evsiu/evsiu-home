@@ -41,6 +41,8 @@ object DiagSender {
     private val main = Handler(Looper.getMainLooper())
     private val watch = FreezeWatch()
     @Volatile var screen = "-"
+    /** after a crash is written down: true = this app has ended the process itself (evsiu Home stays the default that way, DefaultHome.kt) */
+    @Volatile var crashed: (() -> Boolean)? = null
 
     /** [server] gives the server address and the session (null until the app is set up / signed in) */
     fun start(context: Context, server: () -> Pair<String, String?>?) {
@@ -64,6 +66,7 @@ object DiagSender {
                     "log" to logTail(40_000), "at" to System.currentTimeMillis(),
                 )))
             } catch (_: Throwable) { }
+            if (try { crashed?.invoke() == true } catch (_: Throwable) { false }) return@setDefaultUncaughtExceptionHandler
             prev?.uncaughtException(t, e)
         }
         io.execute {
@@ -228,6 +231,7 @@ object DiagSender {
             "mode" to mode?.let { "${it.physicalWidth}x${it.physicalHeight}@${it.refreshRate}" },
             "heapMb" to (Runtime.getRuntime().maxMemory() / 1048576), "memClassMb" to am?.memoryClass, "largeMemClassMb" to am?.largeMemoryClass,
             "ramMb" to mi.totalMem / 1048576, "ramFreeMb" to mi.availMem / 1048576, "lowRam" to am?.isLowRamDevice,
+            "home" to DefaultHome.now(c),
             "glEs" to am?.deviceConfigurationInfo?.glEsVersion,
         )
     }
