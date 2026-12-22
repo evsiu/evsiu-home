@@ -39,7 +39,8 @@ default; adb shell input keyevent HOME; sleep 3
 for i in 1 2 3 4; do adb shell am crash $ME; sleep 4; done
 d="$(def)"; if [[ "$d" == $ME/* ]]; then say "FAIL  four crashes in a row: still the default, the box could be stuck"; fails=$((fails + 1)); else say "ok    four crashes in a row: Android decides ($d)"; fi
 sleep 62 # (those crashes no longer count)
-default; adb reboot; adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 2; done; after "the box was switched off and on" home 25
+default; sleep 15 # (Android writes the choice to disk some seconds later)
+adb reboot; adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 2; done; after "the box was switched off and on" home 25
 adb logcat -d | grep -E "evsiuHome|Clearing package preferred" | tail -20 | tee -a "$out/home-default.txt"
 say "$fails failed"
 [ "$fails" = 0 ]
