@@ -16,7 +16,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextClock
-import android.widget.TextView
 import com.evsiu.home.core.home.BoxPower
 import java.util.concurrent.ExecutorService
 

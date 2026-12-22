@@ -13,8 +13,6 @@ import android.widget.ImageView
 import android.widget.TextView
 import com.evsiu.home.core.home.Aerial
 import com.evsiu.home.core.home.Aerials
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.Executors
 
 /**
@@ -91,11 +89,7 @@ class ScreenSaverView(context: Context, private val media: MediaLink) : FrameLay
             val cfg = media.config()
             val srv = cfg?.server ?: return@execute
             val got = try {
-                val c = URL("$srv/api/home").openConnection() as HttpURLConnection
-                c.connectTimeout = 6000; c.readTimeout = 12000
-                c.setRequestProperty("Accept", "application/json")
-                cfg.session?.let { c.setRequestProperty("x-evsiu-session", it) }
-                try { if (c.responseCode == 200) c.inputStream.bufferedReader().use { it.readText() } else null } finally { c.disconnect() }
+                Http.home(srv, cfg.session).body
             } catch (_: Exception) { null } ?: return@execute
             val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date()).toLong()
             val parsed = Aerials.parse(got, srv, day)

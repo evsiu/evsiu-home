@@ -1,8 +1,5 @@
 package com.evsiu.home.core
 
-import java.io.InputStream
-import java.security.MessageDigest
-
 /** What `GET <server>/api/app/android/latest` says about the newest APK on the NAS (see docs/app-updates.md). */
 data class UpdateInfo(
     val versionCode: Long,
@@ -13,8 +10,6 @@ data class UpdateInfo(
     val url: String,
     val minSdk: Int?,
     val packageName: String?,
-    /** the page engine of that build: "standard" (system web view) or "gecko" (bundles its own, for boxes whose web view is too old) */
-    val engine: String? = null,
 )
 
 /** Pure update logic: parsing the server's answer, version compare, throttle, integrity check. No Android APIs. */
@@ -55,7 +50,6 @@ object AppUpdate {
                 url = url,
                 minSdk = o.num("minSdk")?.toInt(),
                 packageName = o.str("package"),
-                engine = o.str("engine")?.takeIf { it == ENGINE_STANDARD || it == ENGINE_GECKO },
             ),
         )
     }
@@ -73,22 +67,10 @@ object AppUpdate {
      * Should the app offer this build? Newer than what is installed, installable on this device (minSdk), and the same
      * application id (a debug build, `.debug`, must not be "updated" into the release package next to it).
      */
-    fun isOfferable(info: UpdateInfo, installedVersionCode: Long, installedPackage: String, deviceSdk: Int, installedEngine: String = ENGINE_STANDARD): Boolean =
-        // a build of the other engine at the same version is the switch itself (a Zidoo with web view 83 moves to the build
-        // that brings its own engine, once); never an older one
-        (isNewer(info.versionCode, installedVersionCode) || (info.engine != null && info.engine != installedEngine && info.versionCode >= installedVersionCode)) &&
+    fun isOfferable(info: UpdateInfo, installedVersionCode: Long, installedPackage: String, deviceSdk: Int): Boolean =
+        isNewer(info.versionCode, installedVersionCode) &&
             (info.minSdk == null || info.minSdk <= deviceSdk) &&
             (info.packageName == null || info.packageName == installedPackage)
-
-    const val ENGINE_STANDARD = "standard"
-    const val ENGINE_GECKO = "gecko"
-
-    /**
-     * Which build this box should run: the one with its own engine where the system web view is below the floor
-     * ([WebViewFloor]) and can't be updated (the Zidoo Z9X 8K: 83), or once it already runs it; the standard build everywhere else.
-     */
-    fun wantedEngine(installedEngine: String, webViewVersion: String?): String =
-        if (installedEngine == ENGINE_GECKO || WebViewFloor.tooOld(webViewVersion)) ENGINE_GECKO else ENGINE_STANDARD
 
     /** [force] = the user asked ("Check for updates"). A clock that went backwards counts as due. */
     fun shouldCheck(nowMs: Long, lastCheckMs: Long, force: Boolean, intervalMs: Long = CHECK_INTERVAL_MS): Boolean =
@@ -106,17 +88,6 @@ object AppUpdate {
         else -> Verify.Ok
     }
 
-    fun sha256Hex(input: InputStream): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        val buf = ByteArray(64 * 1024)
-        while (true) {
-            val n = input.read(buf)
-            if (n < 0) break
-            md.update(buf, 0, n)
-        }
-        return hex(md.digest())
-    }
-
     fun hex(bytes: ByteArray): String {
         val sb = StringBuilder(bytes.size * 2)
         for (b in bytes) {
@@ -124,12 +95,6 @@ object AppUpdate {
             sb.append("0123456789abcdef"[v ushr 4]).append("0123456789abcdef"[v and 0xf])
         }
         return sb.toString()
-    }
-
-    /** "12.3 MB" for the progress line */
-    fun megabytes(bytes: Long): String {
-        val tenths = (bytes * 10 + 524_288) / 1_048_576
-        return "${tenths / 10}.${tenths % 10} MB"
     }
 
     /** 0..100, or -1 while the total is unknown */

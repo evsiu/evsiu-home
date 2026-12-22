@@ -207,4 +207,3 @@ fun Any?.obj(): Map<String, Any?>? = this as? Map<String, Any?>
 fun Any?.list(): List<Any?> = (this as? List<Any?>) ?: emptyList()
 fun Map<String, Any?>.str(k: String): String? = this[k] as? String
 fun Map<String, Any?>.num(k: String): Double? = (this[k] as? Number)?.toDouble()
-fun Map<String, Any?>.bool(k: String): Boolean? = this[k] as? Boolean
