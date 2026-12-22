@@ -231,8 +231,24 @@ object DiagSender {
             "mode" to mode?.let { "${it.physicalWidth}x${it.physicalHeight}@${it.refreshRate}" },
             "heapMb" to (Runtime.getRuntime().maxMemory() / 1048576), "memClassMb" to am?.memoryClass, "largeMemClassMb" to am?.largeMemoryClass,
             "ramMb" to mi.totalMem / 1048576, "ramFreeMb" to mi.availMem / 1048576, "lowRam" to am?.isLowRamDevice,
-            "home" to DefaultHome.now(c),
+            "home" to DefaultHome.now(c), "rateSettings" to rateSettings(c),
             "glEs" to am?.deviceConfigurationInfo?.glEsVersion,
         )
     }
+
+    /**
+     * The box's own frame rate matching for other apps (Zidoo: Settings > Playback > Auto frame rate, with a list of allowed apps): films ran
+     * at 24 Hz with evsiu Media 319 and stayed at 60 Hz after the update to 345 (22 Dec 2026). Only settings named after frame rates are read.
+     */
+    private fun rateSettings(c: Context): Map<String, String>? = try {
+        val out = linkedMapOf<String, String>()
+        for (table in listOf(Settings.System.CONTENT_URI, Settings.Global.CONTENT_URI)) c.contentResolver.query(table, arrayOf("name", "value"), null, null, null)?.use { q ->
+            while (q.moveToNext()) {
+                val name = q.getString(0) ?: continue
+                if (RATE.containsMatchIn(name) && out.size < 40) out[name] = (q.getString(1) ?: "").take(400)
+            }
+        }
+        out
+    } catch (_: Exception) { null }
+    private val RATE = Regex("afr|frame_?rate|framerate|refresh|white_?list", RegexOption.IGNORE_CASE)
 }
