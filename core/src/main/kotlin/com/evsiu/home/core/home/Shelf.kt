@@ -25,6 +25,18 @@ data class ShelfItem(
 )
 
 object Shelf {
+    /**
+     * A fresh list from the server while [shown] stands on the screen at [index]: the same title stays, wherever it is now. One that has left
+     * the list goes to the first title, unless the remote is on its buttons ([hold]): then it keeps its place, so OK opens what is shown.
+     */
+    fun keep(shown: ShelfItem?, index: Int, fresh: List<ShelfItem>, hold: Boolean): Pair<List<ShelfItem>, Int> {
+        val i = fresh.indexOfFirst { it.id == shown?.id }
+        if (i >= 0) return fresh to i
+        if (!hold || shown == null) return fresh to 0
+        val at = index.coerceIn(0, fresh.size)
+        return fresh.take(at) + shown + fresh.drop(at) to at
+    }
+
     const val MAX = 8
     private val ROW_IDS = listOf("continue", "upnext")
     private val ID = Regex("[A-Za-z0-9_-]{1,64}")
