@@ -27,7 +27,8 @@ class StatusPill(context: Context, backdrop: Backdrop, private val u: Float, ope
     private val ui = Ui(context, u)
     private val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private val face = Avatar(context, u, 40f)
-    private val lit = View(context).apply { background = ui.plate(Ui.WHITE, HEIGHT / 2); alpha = 0f }
+    /** a FrameLayout, not a plain View: that one asks for all the room there is, and stretched the capsule across the screen */
+    private val lit = FrameLayout(context).apply { background = ui.plate(Ui.WHITE, HEIGHT / 2); alpha = 0f }
     private val time = TextClock(context).apply {
         format12Hour = "h:mm a"; format24Hour = "HH:mm"
         setTextSize(TypedValue.COMPLEX_UNIT_PX, 25f * u)
