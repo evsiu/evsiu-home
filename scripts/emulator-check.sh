@@ -27,6 +27,15 @@ sleep 9
 is "Ana"; shot 00-whos-watching-on-wake   # the emulator has just booted, which counts as waking up
 is "evsiu Media" BACK; sleep 2; shot 01-home
 is "Apple Music" $RIGHT; sleep 1; shot 02-app-focused
+# the capsule with the time, for a remote without a Menu key: Up from an app, OK opens the Control Center, Back returns to it
+is "Control Center" $UP; sleep 1; shot 02c-capsule
+is "Control Center" $LEFT $UP $RIGHT
+is "Apple Music" $DOWN
+is "Control Center" $UP
+is "Who's watching" $OK
+is "Click sounds" $RIGHT
+is "Control Center" BACK
+is "Apple Music" BACK
 is "Spotify" $RIGHT
 is "Home Theater 5.0" $RIGHT; sleep 1; shot 02b-our-own-tile-focused
 is "Settings" $RIGHT
@@ -44,6 +53,8 @@ is "evsiu Media" $LEFT $LEFT $LEFT
 is "Resume" $UP; sleep 1; shot 05-top-shelf
 is "More info" $RIGHT
 is "More info" $RIGHT; sleep 1; shot 06-top-shelf-next
+is "Control Center" $UP; sleep 1; shot 06b-capsule-over-the-shelf
+is "Resume" $DOWN
 is "evsiu Media" $DOWN
 is "Who's watching" MENU; sleep 1; shot 07-control-center
 is "Click sounds" $RIGHT

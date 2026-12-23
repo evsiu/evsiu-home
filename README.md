@@ -6,7 +6,7 @@ project, separate from **evsiu Media** (the streaming app, repo `evsiu/evsiu-cin
 
 ## What it does
 - Home screen (HOME + DEFAULT launcher): full-bleed top shelf from evsiu Media's Continue Watching, glass dock of apps,
-  hold OK on a tile for its menu, Menu = Control Center, and a full-screen Settings page (Dolby Vision mode, device info,
+  hold OK on a tile for its menu, Menu = Control Center (or Up to the time at the top right, then OK), and a full-screen Settings page (Dolby Vision mode, device info,
   software update, hidden settings screens).
 - Updates itself from evsiu Media's server: `GET <server>/api/app/android/latest?engine=home` every 6 h or Control
   Center > Software update (needs "Install unknown apps" for evsiu Home once).

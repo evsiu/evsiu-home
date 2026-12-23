@@ -20,7 +20,7 @@ import com.evsiu.home.core.home.BoxPower
 import java.util.concurrent.ExecutorService
 
 /**
- * The Control Center (Menu on the remote opens it, Back or Menu closes it), drawn as tvOS 27 does: no panel and nothing dimmed, only
+ * The Control Center (Menu on the remote opens it, or OK on the capsule with the time; Back or Menu closes it), drawn as tvOS 27 does: no panel and nothing dimmed, only
  * separate glass tiles at the top right: the time, what is playing, a large Sleep tile beside Network and Bluetooth, the sleep timer
  * and the screen saver, then four round buttons. Everything longer lives on the Settings page (SettingsPage.kt).
  */

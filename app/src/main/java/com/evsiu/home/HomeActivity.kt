@@ -47,7 +47,7 @@ import java.util.concurrent.Executors
  * - Up from the first row opens the Top Shelf full screen with its facts and buttons (the row slides away; Left / Right at the ends
  *   of the buttons change the title). Down scrolls the bar up with the grid; the artwork behind becomes a soft blur that ends dark.
  * - Time and profile stand in a small glass capsule at the top right.
- * - Hold OK on a tile for its menu (Move, folders, Hide). Menu opens the Control Center (ControlPanel.kt); Settings is its own page
+ * - Hold OK on a tile for its menu (Move, folders, Hide). Menu, or OK on the capsule with the time (StatusPill.kt), opens the Control Center (ControlPanel.kt); Settings is its own page
  *   (SettingsPage.kt), also behind the Settings tile.
  * - The remote's arrows are answered here (Dock.neighbour), not by Android's focus search, and only the layer on top can hold focus
  *   ([locks]), so a press always moves something the person can see.
@@ -199,7 +199,7 @@ class HomeActivity : TvActivity() {
 
     private fun drawNote() {
         if (soundWrong) updateNote.text = "No sound over HDMI  ·  In the Zidoo's Settings > Audio, set the output to HDMI"
-        else if (updateWaits) updateNote.text = "Update ready  ·  press Menu"
+        else if (updateWaits) updateNote.text = "Update ready  ·  Settings > System"
         updateNote.animate().alpha(if (soundWrong || updateWaits) 1f else 0f).setDuration(400).start()
     }
 
@@ -264,7 +264,7 @@ class HomeActivity : TvActivity() {
         fun lock(v: android.view.ViewGroup?, on: Boolean) {
             v?.descendantFocusability = if (on) android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS else android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
         }
-        lock(grid, t != null); lock(shelfBox, t != null || !fullShelf)
+        lock(grid, t != null); lock(shelfBox, t != null || !fullShelf); lock(status, t != null || !onPill)
         for (l in listOf(who, tileMenu, switcher, folder, settings, panel?.view)) lock(l, l !== t)
     }
 
@@ -272,7 +272,7 @@ class HomeActivity : TvActivity() {
     private fun focusOk(): Boolean {
         val f = currentFocus ?: return false
         if (!f.isAttachedToWindow || !f.isShown) return false
-        val t = top() ?: return f is AppTile && f in tiles || f == primary || f == secondary
+        val t = top() ?: return f is AppTile && f in tiles || f == primary || f == secondary || onPill && f == status.button
         var v: Any? = f
         while (v is View) { if (v === t) return true; v = v.parent }
         return false
@@ -280,21 +280,47 @@ class HomeActivity : TvActivity() {
 
     private fun focusTop() {
         val t = top()
-        if (t != null) t.requestFocus() else (tiles.getOrNull(lastFocusIndex) ?: tiles.firstOrNull())?.requestFocus()
+        if (t != null) t.requestFocus()
+        else if (onPill) status.button.requestFocus()
+        else if (fullShelf) primary.requestFocus()
+        else (tiles.getOrNull(lastFocusIndex) ?: tiles.firstOrNull())?.requestFocus()
     }
 
     /** a layer went away: the one under it (or Home) takes the remote at once, before the closing animation runs */
     private fun handBack() { locks(); if (!focusOk()) focusTop() }
 
+    /** the remote is on the capsule at the top right (or was, when the Control Center opened from it) */
+    private var onPill = false
+
+    /** Up past the apps and the Top Shelf: the capsule with the time, which opens the Control Center */
+    private fun toPill() {
+        onPill = true
+        locks()
+        status.button.requestFocus()
+        // its name shows where a waiting note sits: the note makes room
+        updateNote.animate().translationY(pt(38f)).setDuration(200).start()
+    }
+
+    /** the remote leaves the capsule; [back] = to where it came from */
+    private fun leavePill(back: Boolean) {
+        if (!onPill) return
+        onPill = false
+        updateNote.animate().translationY(0f).setDuration(200).start()
+        if (back) focusTop()
+        locks()
+    }
+
     /** one arrow press on Home itself; true when used */
     private fun arrow(k: Int): Boolean {
         val f = currentFocus
+        if (onPill) { if (k == KeyEvent.KEYCODE_DPAD_DOWN) leavePill(true); return true }
         if (fullShelf) {
             val n = items.size
             when (k) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> if (f == secondary) primary.requestFocus() else if (n > 1) show((index - 1 + n) % n, 450)
                 KeyEvent.KEYCODE_DPAD_RIGHT -> if (f == primary) secondary.requestFocus() else if (n > 1) show((index + 1) % n, 450)
                 KeyEvent.KEYCODE_DPAD_DOWN -> backToRow()
+                KeyEvent.KEYCODE_DPAD_UP -> toPill()
             }
             return true
         }
@@ -308,7 +334,8 @@ class HomeActivity : TvActivity() {
         }
         val to = Dock.neighbour(i, dir, tiles.size, cols)
         when {
-            to == Dock.SHELF -> if (items.isNotEmpty()) { enterFullShelf(); primary.requestFocus() }
+            // evsiu Media has a shelf of its own to go up to; from there, and from any other app, Up is the capsule
+            to == Dock.SHELF -> if (items.isNotEmpty() && showingEvsiu()) { enterFullShelf(); primary.requestFocus() } else toPill()
             to != i -> tiles[to].requestFocus()
         }
         return true
@@ -424,16 +451,16 @@ class HomeActivity : TvActivity() {
         root.clipChildren = false
         label = text(25f, 0xFFFFFFFF.toInt()).apply { alpha = 0f; setShadowLayer(pt(8f), 0f, pt(2f), 0x99000000.toInt()) }
         grid.addView(label, FrameLayout.LayoutParams(-2, -2))
-        // a quiet note when evsiu Home has an update waiting (HomeUpdate.kt); the Control Center installs it
+        // a quiet note when evsiu Home has an update waiting (HomeUpdate.kt); Settings > System installs it
         updateNote = text(23f, 0xFFFFFFFF.toInt()).apply {
-            text = "Update ready  ·  press Menu"
+            text = "Update ready  ·  Settings > System"
             setPadding(pti(22f), pti(10f), pti(22f), pti(10f))
             background = GradientDrawable().apply { cornerRadius = pt(24f); setColor(0x40FFFFFF); setStroke(maxOf(1, pti(1.5f)), 0x4DFFFFFF) }
             alpha = 0f
         }
         root.addView(updateNote, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = pti(136f); rightMargin = pti(BAR_SIDE) })
-        status = StatusPill(this, backdrop, u)
-        root.addView(status, FrameLayout.LayoutParams(-2, pti(60f), Gravity.TOP or Gravity.END).apply { topMargin = pti(54f); rightMargin = pti(BAR_SIDE) })
+        status = StatusPill(this, backdrop, u) { openPanel() }
+        root.addView(status, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = pti(54f); rightMargin = pti(BAR_SIDE) })
         showShelfText(null)
     }
 
@@ -464,7 +491,7 @@ class HomeActivity : TvActivity() {
         to(logoBox, shelf)
         to(hero, rest && !showingEvsiu() && heroPkg == focusedApp?.pkg && panel == null)
         to(hint, shelf && items.isNotEmpty() && !dockAway && panel == null)
-        to(status, rest && !dockAway && panel == null)
+        to(status, row == 0 && !dockAway && panel == null) // over the full shelf too: Up leads to it
         to(shade, fullShelf)
         to(dots, fullShelf && items.size > 1)
     }
@@ -583,7 +610,7 @@ class HomeActivity : TvActivity() {
 
     private fun buildTiles() {
         val had = (currentFocus as? AppTile)?.app?.pkg ?: tiles.getOrNull(lastFocusIndex)?.app?.pkg
-        val onHome = top() == null && !fullShelf
+        val onHome = top() == null && !fullShelf && !onPill
         val at = lastFocusIndex
         // nothing on Home may catch focus while its tiles are replaced (it hopped from tile to tile as they went, and ended on the last)
         grid.descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
@@ -633,6 +660,7 @@ class HomeActivity : TvActivity() {
             i == lastFocusIndex - 1 -> 1
             else -> 0
         }
+        leavePill(false)
         lastFocusIndex = i
         t.focusChanged(true, dir)
         if (fullShelf) leaveFullShelf()
@@ -1019,6 +1047,7 @@ class HomeActivity : TvActivity() {
             settings != null -> if (settings?.back() == false) closeSettings()
             p != null -> closePanel()
             moving != null -> endMove()
+            onPill -> leavePill(true)
             fullShelf -> backToRow()
             row > 0 -> tiles.firstOrNull()?.requestFocus()
         }

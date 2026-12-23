@@ -24,7 +24,7 @@ import java.util.concurrent.Executors
 /**
  * evsiu Home updates itself, from the same server as evsiu Media (`/api/app/android/latest?engine=home`, the newest
  * evsiu-home-*.apk that CI publishes and the server keeps; clients/server/apk-routes.ts). Looked for at most every ~6 h when the
- * home screen comes back, or at once from Control Center > Software update. Android always asks the person to confirm an app
+ * home screen comes back, or at once from Settings > System > Software update. Android always asks the person to confirm an app
  * update ("Install?"), so the install itself starts only from that row; the home screen shows a small "Update ready" note.
  * The download is checked (size + SHA-256) before the installer sees it. Same rules as evsiu Media's Updater.kt, smaller.
  */
