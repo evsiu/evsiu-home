@@ -54,7 +54,7 @@ class SettingsPage(
         addView(GlassView(a, backdrop, 0f, strong = true), LayoutParams(-1, -1))
         addView(View(a).apply { setBackgroundColor(0x80000000.toInt()) }, LayoutParams(-1, -1))
         val left = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        art.background = ui.plate(Ui.PLATE, 90f)
+        art.background = GlassPlate(90f * u, u)
         val p = ui.px(150f); art.setPadding(p, p, p, p)
         left.addView(art, LinearLayout.LayoutParams(ui.px(538f), ui.px(538f)))
         left.addView(about, LinearLayout.LayoutParams(ui.px(620f), ui.px(200f)).apply { topMargin = ui.px(36f) })

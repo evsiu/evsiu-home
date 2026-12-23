@@ -125,4 +125,14 @@ class HomeLinkTest {
         assertEquals(emptyList<Pair<String, String>>(), com.evsiu.home.core.home.HomeLink.unpackLines(listOf("no tab", "\tleading")))
         assertEquals("com.evsiu.cinema.tv.homelink", com.evsiu.home.core.home.HomeLink.authority("com.evsiu.cinema.tv"))
     }
+
+    @Test
+    fun picturesAreAskedForAtTheirSize() {
+        val art = "http://box:4000/api/img?src=tmdb%3Aw1280%3A%2Fa.jpg"
+        assertEquals("$art&w=3840&f=webp", Shelf.sized(art, 3840))
+        assertEquals("$art&w=1600&f=webp", Shelf.sized(art, 1400), "the next larger one the server keeps")
+        assertEquals("$art&w=3840&f=webp", Shelf.sized(art, 9000))
+        assertEquals("$art&w=640", Shelf.sized("$art&w=640", 3840), "a size already asked for stays")
+        assertEquals("http://box:4000/api/avatar-art/3", Shelf.sized("http://box:4000/api/avatar-art/3", 400))
+    }
 }

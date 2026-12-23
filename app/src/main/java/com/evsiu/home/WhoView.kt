@@ -78,7 +78,7 @@ class WhoView(
         p.picture?.let { url ->
             val img = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f }
             disc.addView(img, LayoutParams(-1, -1))
-            images?.load(url) { b -> if (b != null) { img.setImageBitmap(b); img.animate().alpha(1f).setDuration(250).start() } }
+            images?.load(url, (d * LIFT).toInt()) { b -> if (b != null) { img.setImageBitmap(b); img.animate().alpha(1f).setDuration(250).start() } }
         }
         val name = TextView(context).apply {
             text = p.name

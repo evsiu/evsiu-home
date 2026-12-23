@@ -142,13 +142,14 @@ jobs:
           retention-days: 14
       # the photos (made-up films and apps only) also as one release file, readable where Actions artifacts are not
       - name: Photos as a release file
-        if: always() && github.event_name == 'push'
+        if: always() && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd "$RUNNER_TEMP/shots" && zip -q "$RUNNER_TEMP/emulator-shots.zip" ./*.png summary.txt)
+          zip="$RUNNER_TEMP/emulator-shots${{ github.event_name == 'pull_request' && '-pr' || '' }}.zip"
+          (cd "$RUNNER_TEMP/shots" && zip -q "$zip" ./*.png summary.txt)
           gh release view emulator-shots >/dev/null 2>&1 || gh release create emulator-shots --prerelease --title "Emulator photos (for checking, not an app)" --notes "Every page of the last build on an emulated TV."
-          gh release upload emulator-shots "$RUNNER_TEMP/emulator-shots.zip" --clobber
+          gh release upload emulator-shots "$zip" --clobber
 
   # evsiu Home must stay the box's home screen through crashes, updates and restarts (22 Dec 2026: "it keeps changing back")
   home-default:

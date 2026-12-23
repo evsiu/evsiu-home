@@ -19,6 +19,7 @@ class TileMenu(context: Context, backdrop: Backdrop, private val u: Float, choic
     private val rows = ArrayList<View>()
 
     init {
+        clipChildren = false
         addView(GlassView(context, backdrop, 36f * u, strong = true), LayoutParams(-1, -1))
         val p = (16f * u).toInt()
         addView(list, LayoutParams(-1, -2).apply { setMargins(p, p, p, p) })

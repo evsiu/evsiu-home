@@ -24,6 +24,7 @@ import com.evsiu.home.core.home.WhoIsWatching
 @SuppressLint("ViewConstructor")
 class StatusPill(context: Context, backdrop: Backdrop, private val u: Float, open: () -> Unit) : FrameLayout(context) {
     val button = FrameLayout(context)
+    val glass = GlassView(context, backdrop, HEIGHT / 2 * u, text = true)
     private val ui = Ui(context, u)
     private val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private val face = Avatar(context, u, 40f)
@@ -35,12 +36,13 @@ class StatusPill(context: Context, backdrop: Backdrop, private val u: Float, ope
         typeface = Fonts.medium(context)
         includeFontPadding = false
     }
-    private val name = ui.text(22f).apply { text = NAME; alpha = 0f; setShadowLayer(8f * u, 0f, u, 0x80000000.toInt()) }
+    private val name = ui.text(22f).apply { text = NAME; alpha = 0f; halo(u) }
     private var shown: Who? = null
 
     init {
         clipChildren = false
-        button.addView(GlassView(context, backdrop, HEIGHT / 2 * u), LayoutParams(-1, -1))
+        button.clipChildren = false
+        button.addView(glass, LayoutParams(-1, -1))
         button.addView(lit, LayoutParams(-1, -1))
         row.addView(time, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = ui.px(24f); rightMargin = ui.px(24f) })
         row.addView(face, LinearLayout.LayoutParams(ui.px(40f), ui.px(40f)).apply { rightMargin = ui.px(12f); leftMargin = ui.px(-8f) })
@@ -85,7 +87,7 @@ class StatusPill(context: Context, backdrop: Backdrop, private val u: Float, ope
 
 /** a profile's round picture; a coloured disc with the initial until it arrives, or when there is none */
 @SuppressLint("ViewConstructor")
-class Avatar(context: Context, u: Float, size: Float) : FrameLayout(context) {
+class Avatar(context: Context, private val u: Float, private val size: Float) : FrameLayout(context) {
     private val letter = TextView(context).apply {
         gravity = Gravity.CENTER
         setTextSize(TypedValue.COMPLEX_UNIT_PX, size * 0.44f * u)
@@ -106,6 +108,6 @@ class Avatar(context: Context, u: Float, size: Float) : FrameLayout(context) {
         letter.text = WhoIsWatching.initial(p.name)
         letter.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(WhoIsWatching.color(p.name), 0xFF1C1C1E.toInt())).apply { shape = GradientDrawable.OVAL }
         picture.setImageDrawable(null)
-        p.picture?.let { url -> images?.load(url) { b -> if (b != null) picture.setImageBitmap(b) } }
+        p.picture?.let { url -> images?.load(url, (size * u).toInt()) { b -> if (b != null) picture.setImageBitmap(b) } }
     }
 }

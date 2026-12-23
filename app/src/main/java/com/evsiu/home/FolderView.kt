@@ -40,7 +40,7 @@ class FolderView(
         val panel = FrameLayout(context).apply { outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, 48f * u)
         }; clipToOutline = true }
-        addView(GlassView(context, backdrop, 48f * u), LayoutParams((PANEL_W * u).toInt(), (PANEL_H * u).toInt()).apply { leftMargin = (PANEL_X * u).toInt(); topMargin = (PANEL_Y * u).toInt() })
+        addView(GlassView(context, backdrop, 48f * u, frosted = true), LayoutParams((PANEL_W * u).toInt(), (PANEL_H * u).toInt()).apply { leftMargin = (PANEL_X * u).toInt(); topMargin = (PANEL_Y * u).toInt() })
         addView(panel, LayoutParams((PANEL_W * u).toInt(), (PANEL_H * u).toInt()).apply { leftMargin = (PANEL_X * u).toInt(); topMargin = (PANEL_Y * u).toInt() })
         val rows = (apps.size + COLS - 1) / COLS
         val grid = FrameLayout(context).apply { clipChildren = false }
@@ -48,8 +48,8 @@ class FolderView(
         // as many whole rows as the panel holds: three, or two of the large tiles
         val fit = ((PANEL_H - INSET + 42f) / row(w)).toInt().coerceAtLeast(1)
         val gap = (PANEL_W - COLS * w) / (COLS + 1)
-        val capsule = FrameLayout(context)
-        capsule.addView(GlassView(context, backdrop, 40f * u), LayoutParams(-1, -1))
+        val capsule = FrameLayout(context).apply { clipChildren = false }
+        capsule.addView(GlassView(context, backdrop, 40f * u, frosted = true), LayoutParams(-1, -1))
         capsule.addView(text(42f).apply { text = name; gravity = Gravity.CENTER; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding((70f * u).toInt(), 0, (70f * u).toInt(), 0); minWidth = (400f * u).toInt() }, LayoutParams(-2, -1))
         addView(capsule, LayoutParams(-2, (80f * u).toInt(), Gravity.CENTER_HORIZONTAL).apply { topMargin = (50f * u).toInt() })
         for ((i, a) in apps.withIndex()) {

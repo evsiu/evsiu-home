@@ -28,7 +28,7 @@ class Ui(val c: Context, val u: Float) {
 
     /** tvOS focus for a button: opaque white, black text and icon, a little larger; [paint] gets the ink colours */
     fun focusable(v: View, radiusPt: Float, idleColor: Int, grow: Float, paint: (ink: Int, soft: Int) -> Unit) {
-        val idle = plate(idleColor, radiusPt)
+        val idle = GlassPlate(radiusPt * u, u, idleColor)
         val lit = plate(WHITE, radiusPt)
         v.background = idle
         v.isFocusable = true
@@ -48,3 +48,6 @@ class Ui(val c: Context, val u: Float) {
         const val PLATE = 0x24FFFFFF
     }
 }
+
+/** small text straight on a picture: a soft dark halo, so it also reads on a bright or busy one */
+fun TextView.halo(u: Float) = setShadowLayer(12f * u, 0f, 0f, 0xE6000000.toInt())

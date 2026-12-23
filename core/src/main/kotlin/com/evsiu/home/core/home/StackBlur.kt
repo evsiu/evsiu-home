@@ -59,6 +59,17 @@ object StackBlur {
         }
     }
 
+    /** a quarter more colour, in place: glass lets colour through a little richer than the art, and blurring alone greys it */
+    fun rich(px: IntArray): IntArray {
+        for (i in px.indices) {
+            val c = px[i]; val r = (c shr 16) and 255; val g = (c shr 8) and 255; val b = c and 255
+            val grey = (r * 54 + g * 183 + b * 19) shr 8
+            fun ch(v: Int) = (v + (v - grey) / 4).coerceIn(0, 255)
+            px[i] = (c and (0xFF shl 24)) or (ch(r) shl 16) or (ch(g) shl 8) or ch(b)
+        }
+        return px
+    }
+
     /** average brightness (0..1, Rec. 709) of a region: the glass picks a darker tint over bright art (Apple: 35 % dim) */
     fun luma(px: IntArray, w: Int, x0: Int, y0: Int, x1: Int, y1: Int): Double {
         var sum = 0.0
