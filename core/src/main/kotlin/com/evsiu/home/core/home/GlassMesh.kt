@@ -106,7 +106,7 @@ object GlassMesh {
     /** how much light the edge catches for each point around it: most where it faces the light, a weaker answer on the far side */
     fun facing(w: Float, h: Float, radius: Float): FloatArray {
         val o = outline(w, h, radius)
-        return FloatArray(o.n) { i -> val f = o.nx[i] * LX + o.ny[i] * LY; if (f >= 0) 0.14f + 0.86f * f.pow(1.5f) else 0.14f + 0.46f * (-f).pow(1.7f) }
+        return FloatArray(o.n) { i -> val f = o.nx[i] * LX + o.ny[i] * LY; if (f >= 0) 0.22f + 0.78f * f.pow(1.5f) else 0.22f + 0.42f * (-f).pow(1.7f) }
     }
 
     /** how much the edge turns away from the light: 0 on the lit side, 1 opposite */

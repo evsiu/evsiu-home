@@ -334,7 +334,7 @@ class Frost(val clear: Bitmap, val mid: Bitmap, val soft: Bitmap, private val px
             // twice as fine as the numbers need: stretched over a whole 4K screen a coarser one shows its grid
             val s = bitmap(StackBlur.rich(StackBlur.blur(pixels(b), W * 2, H * 2, 18)), W * 2, H * 2)
             Frost(
-                bitmap(StackBlur.rich(StackBlur.blur(pixels(a), CLEAR_W, CLEAR_H, 2, 2)), CLEAR_W, CLEAR_H),
+                bitmap(StackBlur.rich(StackBlur.blur(pixels(a), CLEAR_W, CLEAR_H, 3, 2)), CLEAR_W, CLEAR_H),
                 bitmap(StackBlur.rich(StackBlur.blur(pixels(b), W * 2, H * 2, 7)), W * 2, H * 2),
                 s, soft, null, if (wall) bitmap(StackBlur.blur(soft.copyOf(), W, H, 34), W, H) else s,
             )
