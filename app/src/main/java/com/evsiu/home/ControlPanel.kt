@@ -43,7 +43,7 @@ class ControlPanel(
     private var first: View? = null
 
     /** the focused round button's name (they carry only a picture) */
-    private val hint = ui.text(22f).apply { gravity = Gravity.CENTER; setShadowLayer(8f * u, 0f, u, 0x80000000.toInt()) }
+    private val hint = ui.text(22f).apply { gravity = Gravity.CENTER; halo(u) }
 
     init {
         view.clipChildren = false
@@ -79,7 +79,7 @@ class ControlPanel(
             setTextColor(Ui.WHITE)
             typeface = Fonts.medium(a)
             includeFontPadding = false
-            setShadowLayer(8f * u, 0f, u, 0x80000000.toInt())
+            halo(u)
         }
         row.addView(face(31f, "h:mm a", "HH:mm"), LinearLayout.LayoutParams(-2, -2).apply { leftMargin = ui.px(10f) })
         row.addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))
@@ -147,15 +147,15 @@ class ControlPanel(
     private inner class Capsule(res: Int, name: String, sub: String, act: (Capsule) -> Unit) {
         val icon = ui.icon(res)
         val state = ui.text(18f, Ui.SOFT).apply { text = sub; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-        private val label = ui.text(21f).apply { text = name; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        private val label = ui.text(20f).apply { text = name; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         private val inside = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(ui.px(20f), 0, ui.px(14f), 0)
-            addView(icon, LinearLayout.LayoutParams(ui.px(36f), ui.px(36f)))
+            setPadding(ui.px(17f), 0, ui.px(10f), 0)
+            addView(icon, LinearLayout.LayoutParams(ui.px(34f), ui.px(34f)))
             val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
             words.addView(label)
             words.addView(state, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.px(5f) })
-            addView(words, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = ui.px(12f) })
+            addView(words, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = ui.px(10f) })
         }
         val box = glass(inside, 48f, name, { ink, soft -> label.setTextColor(ink); state.setTextColor(soft); icon.imageTintList = ColorStateList.valueOf(ink) }) { act(this) }
     }

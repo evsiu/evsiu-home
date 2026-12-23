@@ -158,6 +158,21 @@ object TileLooks {
         return mix(1.0) to mix(0.55)
     }
 
+    /** the light an app's picture throws on the glass it stands on: its own colour, bright; white when it has none */
+    fun tint(px: IntArray): Int {
+        var r = 0.0; var g = 0.0; var b = 0.0; var w = 0.0
+        for (c in px) {
+            val hi = maxOf(red(c), green(c), blue(c)); val sat = (hi - minOf(red(c), green(c), blue(c))) / 255.0
+            val k = sat * sat
+            r += red(c) * k; g += green(c) * k; b += blue(c) * k; w += k
+        }
+        if (w < px.size * 0.02) return -1
+        val lift = 255.0 / maxOf(r, g, b)
+        // a third of the way to white: light, not paint
+        fun c(v: Double) = ch(v * lift * 0.7 + 255 * 0.3)
+        return rgb(intArrayOf(c(r), c(g), c(b)))
+    }
+
     private val CHARCOAL = 0xFF3A3D46.toInt() to 0xFF15161A.toInt()
     private fun alpha(c: Int) = c ushr 24
     private fun red(c: Int) = (c shr 16) and 255

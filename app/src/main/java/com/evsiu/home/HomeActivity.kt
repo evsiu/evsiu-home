@@ -97,13 +97,15 @@ class HomeActivity : TvActivity() {
     private lateinit var title: TextView
     private lateinit var meta: TextView
     private lateinit var badges: LinearLayout
-    private lateinit var primary: TextView
-    private lateinit var secondary: TextView
+    /** everything of the full-screen shelf that belongs to one title (not the buttons): fades as one when the title changes */
+    private lateinit var about: LinearLayout
+    private lateinit var primary: GlassLabel
+    private lateinit var secondary: GlassLabel
     private lateinit var dots: LinearLayout
     private lateinit var grid: FrameLayout
     private lateinit var dockGlass: GlassView
     private lateinit var label: TextView
-    private lateinit var updateNote: TextView
+    private lateinit var updateNote: GlassLabel
     private val updateSeen: (HomeUpdate.State) -> Unit = { st -> updateWaits = st is HomeUpdate.State.Available; drawNote() }
     private var updateWaits = false
     private var soundWrong = false
@@ -389,11 +391,16 @@ class HomeActivity : TvActivity() {
         root.addView(wall, FrameLayout.LayoutParams(-1, -1))
 
         hero = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
             alpha = 0f
             clipToOutline = true
             outlineProvider = object : android.view.ViewOutlineProvider() {
-                override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, if (heroLoose) 0f else pt(40f))
+                override fun getOutline(v: View, o: android.graphics.Outline) {
+                    val d = hero.drawable
+                    val w = minOf(v.width, d?.intrinsicWidth ?: v.width); val h = minOf(v.height, d?.intrinsicHeight ?: v.height)
+                    val x = (v.width - w) / 2; val y = (v.height - h) / 2
+                    o.setRoundRect(x, y, x + w, y + h, if (heroLoose) 0f else w * 0.057f)
+                }
             }
         }
         root.addView(hero, FrameLayout.LayoutParams(pti(HERO_W), pti(HERO_H), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = pti(HERO_Y) })
@@ -408,14 +415,14 @@ class HomeActivity : TvActivity() {
         logoBox.addView(logoNote, LinearLayout.LayoutParams(-2, -2).apply { topMargin = pti(18f) })
         root.addView(logoBox, FrameLayout.LayoutParams(-2, -2).apply { leftMargin = pti(SIDE); topMargin = pti(78f) })
         hint = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; alpha = 0f }
-        hint.addView(ImageView(this).apply { setImageResource(R.drawable.g_chevron); rotation = -90f; imageTintList = android.content.res.ColorStateList.valueOf(0xB3FFFFFF.toInt()) }, LinearLayout.LayoutParams(pti(24f), pti(24f)))
-        hint.addView(text(21f, 0xB3FFFFFF.toInt()).apply { text = "Press up for full screen"; setShadowLayer(pt(6f), 0f, pt(1f), 0x80000000.toInt()) }, LinearLayout.LayoutParams(-2, -2))
+        hint.addView(ImageView(this).apply { setImageResource(R.drawable.g_chevron); rotation = -90f; imageTintList = android.content.res.ColorStateList.valueOf(0xF2FFFFFF.toInt()) }, LinearLayout.LayoutParams(pti(24f), pti(24f)))
+        hint.addView(text(21f, 0xF2FFFFFF.toInt()).apply { text = "Press up for full screen"; halo(u) }, LinearLayout.LayoutParams(-2, -2))
         root.addView(hint, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
 
         // the shelf full screen: caption, logo (or title), facts, badges, buttons, page dots
         shelfBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; alpha = 0f; visibility = View.INVISIBLE }
         caption = text(25f, 0xB3FFFFFF.toInt())
-        shelfLogo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true; maxHeight = pti(190f); maxWidth = pti(700f) }
+        shelfLogo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true; maxHeight = pti(190f); maxWidth = pti(LOGO_W) }
         title = text(76f, 0xFFFFFFFF.toInt(), display()).apply { maxLines = 2; maxWidth = pti(900f) }
         meta = text(27f, 0xD9FFFFFF.toInt())
         badges = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -425,11 +432,13 @@ class HomeActivity : TvActivity() {
         buttons.addView(primary, LinearLayout.LayoutParams(-2, pti(66f)))
         buttons.addView(secondary, LinearLayout.LayoutParams(-2, pti(66f)).apply { leftMargin = pti(24f) })
         dots = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        shelfBox.addView(caption, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = pti(16f) })
-        shelfBox.addView(shelfLogo, LinearLayout.LayoutParams(-2, -2))
-        shelfBox.addView(title, LinearLayout.LayoutParams(-2, -2))
-        shelfBox.addView(meta, LinearLayout.LayoutParams(-2, -2).apply { topMargin = pti(22f) })
-        shelfBox.addView(badges, LinearLayout.LayoutParams(-2, -2).apply { topMargin = pti(14f) })
+        about = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        shelfBox.addView(about, LinearLayout.LayoutParams(-2, -2))
+        about.addView(caption, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = pti(16f) })
+        about.addView(shelfLogo, LinearLayout.LayoutParams(-2, -2))
+        about.addView(title, LinearLayout.LayoutParams(-2, -2))
+        about.addView(meta, LinearLayout.LayoutParams(-2, -2).apply { topMargin = pti(22f) })
+        about.addView(badges, LinearLayout.LayoutParams(-2, -2).apply { topMargin = pti(14f) })
         shelfBox.addView(buttons, LinearLayout.LayoutParams(-2, -2).apply { topMargin = pti(30f) })
         root.addView(shelfBox, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { leftMargin = pti(SIDE); bottomMargin = pti(110f) })
         // page dots: centred at the bottom of the screen
@@ -452,12 +461,7 @@ class HomeActivity : TvActivity() {
         label = text(25f, 0xFFFFFFFF.toInt()).apply { alpha = 0f; setShadowLayer(pt(8f), 0f, pt(2f), 0x99000000.toInt()) }
         grid.addView(label, FrameLayout.LayoutParams(-2, -2))
         // a quiet note when evsiu Home has an update waiting (HomeUpdate.kt); Settings > System installs it
-        updateNote = text(23f, 0xFFFFFFFF.toInt()).apply {
-            text = "Update ready  ·  Settings > System"
-            setPadding(pti(22f), pti(10f), pti(22f), pti(10f))
-            background = GradientDrawable().apply { cornerRadius = pt(24f); setColor(0x40FFFFFF); setStroke(maxOf(1, pti(1.5f)), 0x4DFFFFFF) }
-            alpha = 0f
-        }
+        updateNote = GlassLabel(this, backdrop, u, 23f, 22f, 48f, button = false).apply { text = "Update ready  ·  Settings > System"; alpha = 0f }
         root.addView(updateNote, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = pti(136f); rightMargin = pti(BAR_SIDE) })
         status = StatusPill(this, backdrop, u) { openPanel() }
         root.addView(status, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = pti(54f); rightMargin = pti(BAR_SIDE) })
@@ -483,37 +487,31 @@ class HomeActivity : TvActivity() {
         chrome()
     }
 
-    /** which of the pieces around the apps show right now */
+    /**
+     * Which of the pieces around the apps show right now: the one place that decides it, called after every change. What goes, goes at once
+     * ([GONE_MS]); what comes takes [ms], so a logo never stays behind over the next picture.
+     */
     private fun chrome(ms: Long = 260) {
-        fun to(v: View, on: Boolean) { v.animate().alpha(if (on) 1f else 0f).setDuration(ms).start() }
+        fun to(v: View, on: Boolean) { v.animate().alpha(if (on) 1f else 0f).setDuration(if (on) ms else minOf(ms, GONE_MS)).start() }
         val rest = row == 0 && !fullShelf
         val shelf = rest && showingEvsiu()
-        to(logoBox, shelf)
+        to(logoBox, shelf && textReady)
+        to(about, textReady)
         to(hero, rest && !showingEvsiu() && heroPkg == focusedApp?.pkg && panel == null)
-        to(hint, shelf && items.isNotEmpty() && !dockAway && panel == null)
+        to(hint, shelf && items.isNotEmpty() && !dockAway && panel == null && tileMenu == null)
         to(status, row == 0 && !dockAway && panel == null) // over the full shelf too: Up leads to it
         to(shade, fullShelf)
         to(dots, fullShelf && items.size > 1)
+        // a running preview shows through the glass by itself; the soft copy of the artwork would hide it
+        status.glass.through(if (preview) 0f else 1f, 500)
+        for (b in listOf(primary, secondary)) b.glass.through(if (preview) 0f else 1f, 500)
+        dockGlass.through(if (row == 0 && !preview) 1f else 0f, 420)
     }
 
-    private fun pill(t: String) = text(29f, 0xFFFFFFFF.toInt()).apply {
-        text = t
-        gravity = Gravity.CENTER
-        setPadding(pti(40f), 0, pti(40f), 0)
-        isFocusable = true
-        isFocusableInTouchMode = true
-        defaultFocusHighlightOff(this)
-        contentDescription = t
-        val idle = GradientDrawable().apply { cornerRadius = pt(33f); setColor(0x33FFFFFF); setStroke(maxOf(1, pti(1.5f)), 0x33FFFFFF) }
-        val lit = GradientDrawable().apply { cornerRadius = pt(33f); setColor(0xFFFFFFFF.toInt()) }
-        background = idle
-        // tvOS: the focused button turns opaque white with black text and grows a little
-        setOnFocusChangeListener { _, f ->
-            background = if (f) lit else idle
-            setTextColor(if (f) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
-            animate().scaleX(if (f) 1.08f else 1f).scaleY(if (f) 1.08f else 1f).setDuration(220).setInterpolator(spring).start()
-        }
-    }
+    /** the preview's picture is on the screen */
+    private var preview = false
+
+    private fun pill(t: String) = GlassLabel(this, backdrop, u, 29f, 40f, 66f, button = true).apply { text = t }
 
     // ---------------------------------------------------------------------------------------------------------------- apps
 
@@ -667,12 +665,17 @@ class HomeActivity : TvActivity() {
         val r = i / cols
         if (r != row) scrollTo(r)
         name(t, i)
+        light(t, i)
         // the picture behind belongs to the bar's apps; in the rows below it stays the one they were opened from
         if (r == 0 && focusedApp?.pkg != t.app.pkg) {
             focusedApp = t.app
             if (isEvsiu(t.app.pkg)) show(index.coerceAtMost((items.size - 1).coerceAtLeast(0)), 500) else showApp(t)
         }
     }
+
+    /** the focused app's colour falls on the bar it stands on, and glides along with the remote */
+    private fun light(t: AppTile, i: Int) =
+        dockGlass.glow(if (i < cols) pt(SIDE - BAR_SIDE + i * (iconW + GAP) + iconW / 2) else null, tileArt[t.app.pkg]?.frost?.tint ?: -1)
 
     /** the name under the focused tile; the apps on the glass bar show none */
     private fun name(t: AppTile, i: Int) {
@@ -693,7 +696,6 @@ class HomeActivity : TvActivity() {
         val head = (r - 1).coerceIn(0, (rows - fit).coerceAtLeast(0)) // the row above the focused one stays in sight
         val shift = if (r == 0) 0f else -pt(rowTop - GRID_TOP + head * (iconH + ROW_GAP))
         grid.animate().translationY(shift).setDuration(420).setInterpolator(spring).start()
-        dockGlass.through(if (r == 0) 1f else 0f, 420)
         wall.visibility = View.VISIBLE
         wall.animate().alpha(if (r == 0) 0f else 1f).setDuration(420).withEndAction { if (row == 0) wall.visibility = View.INVISIBLE }.start()
         chrome()
@@ -781,7 +783,7 @@ class HomeActivity : TvActivity() {
         val keep = items.getOrNull(index)?.id
         items = list
         index = list.indexOfFirst { it.id == keep }.coerceAtLeast(0)
-        list.take(3).forEach { images?.loadArt(it.backdrop) { } } // warm the next pictures
+        list.take(3).forEach { images?.loadArt(it.backdrop) { }; it.logo?.let { l -> images?.load(l, pti(LOGO_W)) { } } } // warm the next pictures
         if (showingEvsiu()) show(index, 500)
         chrome()
     }
@@ -830,13 +832,21 @@ class HomeActivity : TvActivity() {
         main.post { if (!isFinishing) status.person(p, images) }
     }
 
-    /** shows shelf item [i]: the art cross-fades, the glass follows, the text changes */
+    /** the title whose logo and facts stand on the screen, and whether they may show (not while the picture changes) */
+    private var textOf: ShelfItem? = null
+    private var textReady = true
+    private var turn = 0
+
+    /** shows shelf item [i]: its logo goes, the art cross-fades, the glass follows, and the new logo comes with the new picture */
     private fun show(i: Int, fadeMs: Long) {
         val it = items.getOrNull(i)
         index = i
+        val n = ++turn
         cancelTrailer()
         if (it == null) {
             // nothing to show yet, signed out, or no answer: evsiu Media's own colours and a line that says why, never a black screen
+            textOf = null
+            textReady = true
             showShelfText(null)
             main.removeCallbacks(appArt)
             main.post(appArt)
@@ -844,10 +854,24 @@ class HomeActivity : TvActivity() {
             return
         }
         scheduleTrailer(it)
-        showShelfText(it)
         main.removeCallbacks(appArt)
-        images?.loadArt(it.backdrop) { p -> if (items.getOrNull(index) == it && showingEvsiu()) setArt(p?.bitmap, p?.frost, fadeMs) }
-        items.getOrNull(i + 1)?.let { n -> images?.loadArt(n.backdrop) { } }
+        val old = textOf
+        textReady = old == it
+        chrome()
+        val since = SystemClock.uptimeMillis()
+        fun words() {
+            if (n != turn || textReady) return
+            textOf = it
+            textReady = true
+            showShelfText(it)
+            chrome(fadeMs.coerceAtMost(400))
+        }
+        // the last title's logo has left before this one takes its place
+        fun wordsSoon() { val wait = if (old == null) 0L else GONE_MS - (SystemClock.uptimeMillis() - since); if (wait <= 0) words() else main.postDelayed({ words() }, wait) }
+        images?.loadArt(it.backdrop) { p -> if (n == turn && showingEvsiu()) { setArt(p?.bitmap, p?.frost, fadeMs); wordsSoon() } }
+        if (!textReady) main.postDelayed({ words() }, SLOW_ART_MS)
+        // warm the next one
+        items.getOrNull(i + 1)?.let { x -> images?.loadArt(x.backdrop) { }; x.logo?.let { l -> images?.load(l, pti(LOGO_W)) { } } }
     }
 
     private fun showApp(t: AppTile) {
@@ -861,7 +885,7 @@ class HomeActivity : TvActivity() {
     /** the focused app's own colours as a big soft picture (tvOS shows the app's shelf) */
     private val appArt = Runnable {
         val a = focusedApp ?: apps.firstOrNull { isEvsiu(it.pkg) } ?: return@Runnable
-        if (!isEvsiu(a.pkg) || items.isEmpty()) tileArt[a.pkg]?.frost?.let { setArt(it.picture, it, 450) }
+        if (!isEvsiu(a.pkg) || items.isEmpty()) tileArt[a.pkg]?.frost?.let { setArt(it.picture, it, 340) }
         if (!isEvsiu(a.pkg)) loadHero(a)
     }
 
@@ -900,7 +924,13 @@ class HomeActivity : TvActivity() {
 
     /** cross-fades to [b]: the picture on top fades over a full one below, so the screen never dips darker in between */
     private fun setArt(b: Bitmap?, frost: Frost?, fadeMs: Long) {
-        if (artFading) { artNext = Triple(b, frost, fadeMs); return }
+        if (artFading) {
+            // already out of date: the change under way finishes quickly and this one follows
+            artNext = Triple(b, frost, fadeMs)
+            artB.animate().alpha(if (artFront) 0f else 1f).setDuration(HURRY_MS).withEndAction(artDone).start()
+            backdrop.hurry(HURRY_MS)
+            return
+        }
         backdrop.set(frost, fadeMs)
         wallArt.setImageBitmap(frost?.wall)
         val toB = artFront
@@ -910,15 +940,17 @@ class HomeActivity : TvActivity() {
         into.visibility = View.VISIBLE
         artFront = !artFront
         artFading = true
-        val done = Runnable {
-            artFading = false
-            outOf.visibility = View.INVISIBLE
-            outOf.setImageDrawable(null)
-            artNext?.let { n -> artNext = null; setArt(n.first, n.second, n.third) }
-        }
         // artB lies over artA: it fades in over it, or away from it
-        if (toB) { artB.alpha = 0f; artB.animate().alpha(1f).setDuration(fadeMs).withEndAction(done).start() }
-        else { artA.alpha = 1f; artB.animate().alpha(0f).setDuration(fadeMs).withEndAction(done).start() }
+        if (toB) { artB.alpha = 0f; artB.animate().alpha(1f).setDuration(fadeMs).withEndAction(artDone).start() }
+        else { artA.alpha = 1f; artB.animate().alpha(0f).setDuration(fadeMs).withEndAction(artDone).start() }
+    }
+
+    private val artDone = Runnable {
+        artFading = false
+        val outOf = if (artFront) artB else artA
+        outOf.visibility = View.INVISIBLE
+        outOf.setImageDrawable(null)
+        artNext?.let { n -> artNext = null; setArt(n.first, n.second, n.third) }
     }
 
     private fun showShelfText(it: ShelfItem?) {
@@ -933,16 +965,23 @@ class HomeActivity : TvActivity() {
         logoNote.visibility = if (note == null) View.GONE else View.VISIBLE
         logoTitle.text = it?.title ?: if (note != null) "evsiu Media" else ""
         logoTitle.visibility = View.VISIBLE
+        logoTitle.alpha = 1f; title.alpha = 1f
         if (it == null) return
         caption.text = it.caption
         title.text = it.title
         title.visibility = View.VISIBLE
         it.logo?.let { url ->
-            images?.load(url) { b ->
-                if (b != null && items.getOrNull(index) == it) {
-                    logo.setImageBitmap(b); logo.visibility = View.VISIBLE; logoTitle.visibility = View.GONE
-                    shelfLogo.setImageBitmap(b); shelfLogo.visibility = View.VISIBLE; title.visibility = View.GONE
-                }
+            // the typed title only shows when the logo cannot be had (or takes its time): no flash of one before the other
+            var late = false
+            val typed = Runnable { late = true; if (textOf == it) { logoTitle.alpha = 1f; title.alpha = 1f } }
+            logoTitle.alpha = 0f; title.alpha = 0f
+            main.postDelayed(typed, SLOW_LOGO_MS)
+            images?.load(url, pti(LOGO_W)) { b ->
+                main.removeCallbacks(typed)
+                if (textOf != it) return@load
+                if (b == null) { if (!late) typed.run(); return@load }
+                logo.setImageBitmap(b); logo.visibility = View.VISIBLE; logoTitle.visibility = View.GONE
+                shelfLogo.setImageBitmap(b); shelfLogo.visibility = View.VISIBLE; title.visibility = View.GONE
             }
         }
         val facts = ArrayList<String>()
@@ -1147,6 +1186,8 @@ class HomeActivity : TvActivity() {
     private val trailerEvents = object : TrailerLayer.Events {
         override fun onFirstFrame() {
             artBox.animate().alpha(0f).setDuration(700).start()
+            preview = true
+            chrome()
             main.removeCallbacks(dockAwayRun)
             main.postDelayed(dockAwayRun, Trailer.DOCK_AWAY_MS)
         }
@@ -1159,6 +1200,7 @@ class HomeActivity : TvActivity() {
         override fun onStopped(report: Map<String, Any?>) {
             trailerFor = null
             artBox.animate().alpha(1f).setDuration(350).start()
+            if (preview) { preview = false; chrome() }
             main.removeCallbacks(dockAwayRun)
             if (dockAway) dockBack()
             DiagSender.send(com.evsiu.home.core.Diag.KIND_PLAY, report + mapOf("surface" to "home-trailer"))
@@ -1191,9 +1233,9 @@ class HomeActivity : TvActivity() {
         val inside = Folders.contents(f, installed)
         if (inside.isEmpty()) return
         cancelTrailer()
-        val v = FolderView(this, backdrop, u, f.name, inside, tileArt, iconW, { a -> closeFolder(); launch(a) }) { t ->
+        val v = FolderView(this, backdrop.scene(window), u, f.name, inside, tileArt, iconW, { a -> closeFolder(); launch(a) }) { t ->
             // hold OK inside a folder: Remove from folder (back on Home, at the end)
-            val m = TileMenu(this, backdrop, u, listOf("Remove from folder" to {
+            val m = TileMenu(this, backdrop.scene(window), u, listOf("Remove from folder" to {
                 prefs.folders = Folders.encode(Folders.remove(Folders.parse(prefs.folders), t.app.pkg))
                 prefs.order = apps.map { it.pkg } + t.app.pkg
                 closeTileMenu(); closeFolder(); loadApps()
@@ -1264,7 +1306,7 @@ class HomeActivity : TvActivity() {
             closeTileMenu()
             try { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + a.pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
         }
-        val m = TileMenu(this, backdrop, u, choices)
+        val m = TileMenu(this, backdrop.scene(window), u, choices)
         tileMenu = m
         menuFrom = t
         placeMenu(m, t)
@@ -1276,7 +1318,7 @@ class HomeActivity : TvActivity() {
     /** names to pick with the remote, no typing */
     private fun renameFolder(t: AppTile) {
         val id = Folders.idOf(t.app.pkg)
-        val m = TileMenu(this, backdrop, u, Folders.NAMES.filter { it != t.app.label }.map { n ->
+        val m = TileMenu(this, backdrop.scene(window), u, Folders.NAMES.filter { it != t.app.label }.map { n ->
             n to { prefs.folders = Folders.encode(Folders.rename(Folders.parse(prefs.folders), id, n)); closeTileMenu(); loadApps() }
         })
         tileMenu = m
@@ -1303,8 +1345,8 @@ class HomeActivity : TvActivity() {
     private fun quiet(t: AppTile?) {
         for (o in folder?.tiles ?: tiles) o.quiet(t != null && o !== t)
         folder?.held = t
-        label.animate().alpha(if (t == null) 1f else 0f).setDuration(200).start()
-        if (folder == null) shelfBox.animate().alpha(if (row > 0) 0f else if (t == null) 1f else 0.15f).setDuration(200).start()
+        chrome()
+        label.animate().alpha(if (t == null && row > 0) 1f else 0f).setDuration(200).start()
     }
 
     private fun closeTileMenu() {
@@ -1324,12 +1366,20 @@ class HomeActivity : TvActivity() {
         val list = prefs.recents.mapNotNull { p -> installed.firstOrNull { it.pkg == p } }.take(8)
         if (list.isEmpty()) return
         cancelTrailer()
-        val v = AppSwitcher(this, backdrop, u, list.map { a -> a to tileArt[a.pkg] }) { a -> closeSwitcher(); launch(a) }
+        val v = AppSwitcher(this, backdrop.scene(window), u, list.map { a -> a to tileArt[a.pkg] }) { a -> closeSwitcher(); launch(a) }
         switcher = v
         root.addView(v, FrameLayout.LayoutParams(-1, -1))
         locks()
         v.show()
         DiagSender.screen = "home-switcher"
+        // the cards are far larger than the tiles: each app's picture is drawn again at that size
+        val glyphs = TileLooks.assign(installed)
+        val w = pti(AppSwitcher.CARD_W * AppSwitcher.LIFT / TileArt.GROW)
+        for (a in list) painters.execute {
+            if (switcher !== v) return@execute
+            val art = try { TileArt.make(this, a.pkg, a.label, glyphs[a.pkg], w, w * 3 / 5, keep = false) } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+            if (art != null) main.post { if (switcher === v) v.sharpen(a.pkg, art) }
+        }
     }
 
     private fun closeSwitcher() {
@@ -1386,7 +1436,7 @@ class HomeActivity : TvActivity() {
         closeSettings()
         closePanel()
         endMove()
-        val v = WhoView(this, backdrop, u, images, people, prefs.pendingWho ?: prefs.lastWho) { p ->
+        val v = WhoView(this, backdrop.scene(window), u, images, people, prefs.pendingWho ?: prefs.lastWho) { p ->
             prefs.lastWho = p.id
             prefs.pendingWho = p.id
             closeWho()
@@ -1415,7 +1465,7 @@ class HomeActivity : TvActivity() {
         cancelTrailer()
         endMove()
         val zidoo = installed.firstOrNull { it.label == Dock.ZIDOO_HOME }
-        val p = ControlPanel(this, backdrop, u, io, { closePanel() }, { main.postDelayed({ startSaver() }, 400) }, { main.postDelayed({ askWho(force = true) }, 300) },
+        val p = ControlPanel(this, backdrop.scene(window), u, io, { closePanel() }, { main.postDelayed({ startSaver() }, 400) }, { main.postDelayed({ askWho(force = true) }, 300) },
             { closePanel(); openSettings() }, zidoo?.let { z -> { closePanel(); launch(z) } })
         panel = p
         root.addView(p.view, FrameLayout.LayoutParams(pti(ControlPanel.WIDTH), -2, Gravity.TOP or Gravity.END).apply { topMargin = pti(54f); rightMargin = pti(45f) })
@@ -1449,7 +1499,7 @@ class HomeActivity : TvActivity() {
     private fun openSettings() {
         if (settings != null) return
         cancelTrailer()
-        val v = SettingsPage(this, backdrop, u, media, io, { startSaver() }, { loadApps() }, { resized() })
+        val v = SettingsPage(this, backdrop.scene(window), u, media, io, { startSaver() }, { loadApps() }, { resized() })
         settings = v
         root.addView(v, FrameLayout.LayoutParams(-1, -1))
         locks()
@@ -1474,9 +1524,18 @@ class HomeActivity : TvActivity() {
         /** Who's watching is only asked this soon after the wake (not hours later when Home is next opened) */
         const val WAKE_ASK_MS = 2 * 60_000L
         /** the remote rests this long on an app before its colours fill the screen */
-        const val APP_ART_MS = 180L
+        const val APP_ART_MS = 120L
+        /** what leaves the screen is gone this fast */
+        const val GONE_MS = 120L
+        /** a picture change that is already out of date finishes this fast */
+        const val HURRY_MS = 90L
+        /** a title's words wait this long for its picture, and its typed name this long for its logo */
+        const val SLOW_ART_MS = 1200L
+        const val SLOW_LOGO_MS = 900L
         /** the big mark above the bar: a 5:3 picture centred in the free part of the screen */
         const val HERO_W = 700f
+        /** a title's logo is never wider than this (full-screen shelf) */
+        const val LOGO_W = 700f
         const val HERO_H = 420f
         const val HERO_Y = 190f
         // Apple's own measures on its 1920 x 1080 screen: tiles 248 x 149 with 50 between them, 92 from the edge, on a bar 41 from the

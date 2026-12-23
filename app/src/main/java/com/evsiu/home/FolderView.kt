@@ -48,7 +48,7 @@ class FolderView(
         // as many whole rows as the panel holds: three, or two of the large tiles
         val fit = ((PANEL_H - INSET + 42f) / row(w)).toInt().coerceAtLeast(1)
         val gap = (PANEL_W - COLS * w) / (COLS + 1)
-        val capsule = FrameLayout(context)
+        val capsule = FrameLayout(context).apply { clipChildren = false }
         capsule.addView(GlassView(context, backdrop, 40f * u), LayoutParams(-1, -1))
         capsule.addView(text(42f).apply { text = name; gravity = Gravity.CENTER; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding((70f * u).toInt(), 0, (70f * u).toInt(), 0); minWidth = (400f * u).toInt() }, LayoutParams(-2, -1))
         addView(capsule, LayoutParams(-2, (80f * u).toInt(), Gravity.CENTER_HORIZONTAL).apply { topMargin = (50f * u).toInt() })

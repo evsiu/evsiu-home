@@ -26,6 +26,10 @@ class AppSwitcher(
     private val spring = PathInterpolator(0.25f, 1.1f, 0.4f, 1f)
     private val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
     private val cards = ArrayList<View>()
+    private val pictures = HashMap<String, AppTile>()
+
+    /** the picture drawn for a card's size takes the place of the tile's */
+    fun sharpen(pkg: String, art: TileArt) { pictures[pkg]?.setArt(art, fade = false) }
 
     init {
         addView(GlassView(context, backdrop, 0f, strong = true), LayoutParams(-1, -1))
@@ -43,7 +47,8 @@ class AppSwitcher(
         val h = (CARD_W * 0.6f * u).toInt()
         val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; isFocusable = true; isFocusableInTouchMode = true; clipChildren = false; defaultFocusHighlightOff(this); contentDescription = a.label }
         // the card (box) takes focus and OK; the tile inside is only its picture
-        val tile = AppTile(context, a, art, 30f * u, grow = 1.1f).apply { isFocusable = false; isFocusableInTouchMode = false }
+        val tile = AppTile(context, a, art, 30f * u, grow = LIFT).apply { isFocusable = false; isFocusableInTouchMode = false }
+        pictures[a.pkg] = tile
         val name = TextView(context).apply {
             text = a.label
             setTextSize(TypedValue.COMPLEX_UNIT_PX, 28f * u)
@@ -78,5 +83,6 @@ class AppSwitcher(
 
     companion object {
         const val CARD_W = 640f
+        const val LIFT = 1.1f
     }
 }

@@ -112,6 +112,16 @@ object Shelf {
         }
     }
 
+    /**
+     * [url] asked for at the size it fills on the screen, [px] wide. Without a size the server sends its everyday copy (a 1280 wide
+     * backdrop, a 500 wide logo), which a 4K screen blows up threefold. The server keeps these widths; the next larger one is taken.
+     */
+    fun sized(url: String, px: Int): String {
+        if (!url.contains("/api/img?") || Regex("[?&]w=").containsMatchIn(url)) return url
+        return url + "&w=" + (WIDTHS.firstOrNull { it >= px } ?: WIDTHS.last()) + (if (Regex("[?&]f=").containsMatchIn(url)) "" else "&f=webp")
+    }
+    private val WIDTHS = intArrayOf(96, 160, 240, 320, 384, 480, 640, 800, 960, 1280, 1600, 1920, 2560, 3200, 3840)
+
     /** the remaining-time line of a part-watched film: "1 h 12 min left" (no estimates of anything else) */
     fun left(runtimeMin: Int?, progress: Double?): String? {
         if (runtimeMin == null || progress == null) return null
