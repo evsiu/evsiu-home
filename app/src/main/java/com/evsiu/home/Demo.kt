@@ -53,6 +53,9 @@ object Demo {
 
     fun server(c: Context): String? = if (!debug(c)) null else c.getSharedPreferences("demo", Context.MODE_PRIVATE).getString("server", null)
 
+    /** which title a press opened, for the check to read from the log (the emulator has no evsiu Media to open it) */
+    fun opened(c: Context, uri: String) { if (debug(c)) android.util.Log.i("evsiuOpen", "[$uri]") }
+
     /** what the remote is on, for the check to read from the log */
     fun watchFocus(c: Context, root: android.view.View) {
         if (debug(c)) root.viewTreeObserver.addOnGlobalFocusChangeListener { _, new -> android.util.Log.i("evsiuFocus", "[" + (new?.contentDescription ?: "none") + "]") }

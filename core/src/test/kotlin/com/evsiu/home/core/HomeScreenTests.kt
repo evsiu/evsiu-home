@@ -6,6 +6,7 @@ import com.evsiu.home.core.home.DevShortcut
 import com.evsiu.home.core.home.DevShortcuts
 import com.evsiu.home.core.home.Dock
 import com.evsiu.home.core.home.Shelf
+import com.evsiu.home.core.home.ShelfItem
 import com.evsiu.home.core.home.StackBlur
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -124,6 +125,17 @@ class HomeLinkTest {
         assertEquals(listOf("Box" to "Droidlogic Z9X 8K · 1.3.80_G", "Sound to bar" to "TrueHD , DTS-HD MA"), back)
         assertEquals(emptyList<Pair<String, String>>(), com.evsiu.home.core.home.HomeLink.unpackLines(listOf("no tab", "\tleading")))
         assertEquals("com.evsiu.cinema.tv.homelink", com.evsiu.home.core.home.HomeLink.authority("com.evsiu.cinema.tv"))
+    }
+
+    @Test
+    fun aFreshListNeverChangesTheTitleUnderTheRemote() {
+        fun it(id: String) = ShelfItem(id, "movie", id, null, null, "", null, emptyList(), null, "Featured", null)
+        val (a, b, c) = listOf(it("a"), it("b"), it("c"))
+        assertEquals(listOf(c, b, a) to 1, Shelf.keep(b, 0, listOf(c, b, a), hold = true), "the same title, wherever it is now")
+        assertEquals(listOf(a, c) to 0, Shelf.keep(b, 1, listOf(a, c), hold = false), "gone, and only looked at: the first one")
+        assertEquals(listOf(a, b, c) to 1, Shelf.keep(b, 1, listOf(a, c), hold = true), "gone with Play in focus: it stays where it is")
+        assertEquals(listOf(c, b) to 1, Shelf.keep(b, 4, listOf(c), hold = true))
+        assertEquals(Pair(listOf(a), 0), Shelf.keep(null, 0, listOf(a), hold = true))
     }
 
     @Test

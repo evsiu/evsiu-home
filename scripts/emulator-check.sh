@@ -14,6 +14,13 @@ is() {
   local got; for _ in 1 2 3 4 5 6; do got="$(focus)"; [ "$got" = "$want" ] && break; sleep 0.5; done
   if [ "$got" = "$want" ]; then say "ok    ${*:-start} -> $want"; else say "FAIL  ${*:-start} -> wanted '$want', the remote is on '$got'"; fails=$((fails + 1)); shot "fail-$fails"; fi
 }
+opened() { adb logcat -d -s evsiuOpen:I | grep -o '\[.*\]' | tr -d '[]\r' | tr '\n' ' ' | sed 's/ $//'; }
+# opens WHAT WANT: everything opened since the last look (nothing = "")
+opens() {
+  local got; for _ in 1 2 3 4 5 6; do got="$(opened)"; [ "$got" = "$2" ] && break; sleep 0.5; done
+  if [ "$got" = "$2" ]; then say "ok    $1 opens '${2:-nothing}'"; else say "FAIL  $1: wanted '$2', it opened '$got'"; fails=$((fails + 1)); shot "fail-$fails"; fi
+  adb logcat -c
+}
 UP=DPAD_UP; DOWN=DPAD_DOWN; LEFT=DPAD_LEFT; RIGHT=DPAD_RIGHT; OK=DPAD_CENTER
 
 adb install -r -g "$apk"
@@ -51,6 +58,17 @@ is "Verdant" $DOWN
 is "Home Theater 5.0" $UP $UP
 is "evsiu Media" $LEFT $LEFT $LEFT
 is "Resume" $UP; sleep 1; shot 05-top-shelf
+# OK opens the title on the screen: it does not change by itself while the remote is on Play (the row does, every 9 s), and an OK straight
+# after an arrow opens the title that arrow brought
+adb logcat -c; key $OK; first="$(opened)"; n="${first##*/t}"; adb logcat -c
+case "$first" in evsiu://play/t[0-3]) say "ok    Play opens '$first'";; *) say "FAIL  Play opened '$first'"; fails=$((fails + 1)); n=0;; esac
+sleep 22; key $OK; opens "Play 22 s later" "$first"
+adb shell input keyevent $LEFT $OK; opens "Left with OK right behind it" "evsiu://play/t$(( (n + 3) % 4 ))"
+key $RIGHT; key $RIGHT; key $LEFT; sleep 1.5; key $OK; opens "Play, back on the first title" "$first"
+# an app that closes leaves presses behind (the release of its Back, one more OK): they are not for Home
+adb shell am start -W -a android.settings.SETTINGS > /dev/null; sleep 4
+adb shell input keyevent BACK $OK; sleep 2; opens "OK as another app closes" ""
+adb shell am force-stop com.android.tv.settings; sleep 1
 is "More info" $RIGHT
 is "More info" $RIGHT; sleep 1; shot 06-top-shelf-next
 is "Control Center" $UP; sleep 1; shot 06b-capsule-over-the-shelf

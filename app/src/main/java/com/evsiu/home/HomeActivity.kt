@@ -147,7 +147,7 @@ class HomeActivity : TvActivity() {
             val busy = trailer.playing || trailerFor != null
             val saverMs = prefs.saverMin * 60_000L
             if (saverMs > 0 && saver == null && !overlayUp() && System.currentTimeMillis() - lastKey > saverMs && hasWindowFocus()) { startSaver(); main.postDelayed(this, ADVANCE_MS); return }
-            if (idle && !busy && !overlayUp() && items.size > 1 && showingEvsiu() && row == 0 && moving == null && panel == null) show((index + 1) % items.size, 900)
+            if (idle && !busy && !overlayUp() && !fullShelf && items.size > 1 && showingEvsiu() && row == 0 && moving == null && panel == null) show((index + 1) % items.size, 900)
             main.postDelayed(this, ADVANCE_MS)
         }
     }
@@ -183,6 +183,7 @@ class HomeActivity : TvActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (wasAway) { wasAway = false; frontAt = SystemClock.uptimeMillis() }
         HomeUpdate.resumed(this)
         HomeUpdate.listen(updateSeen)
         // at once, and again when the box's own service has started (just after a boot it doesn't answer yet)
@@ -211,7 +212,30 @@ class HomeActivity : TvActivity() {
         if (hasFocus && !focusOk()) focusTop()
     }
 
+    /** when Home came back from another app, and an OK press that began too soon after that to be meant for it */
+    private var frontAt = 0L
+    private var wasAway = true
+    private var strayOk = false
+
+    override fun onStop() {
+        wasAway = true
+        super.onStop()
+    }
+
+    /**
+     * An app that closes by itself leaves the person's next OK to whatever stands here now: Frisco King started like that on 23 Dec 2026.
+     * The press counts once Home has been on screen long enough to be seen; Back's release that belongs to the app before is TvActivity's.
+     */
+    private fun stray(event: KeyEvent): Boolean {
+        if (event.keyCode != KeyEvent.KEYCODE_DPAD_CENTER && event.keyCode != KeyEvent.KEYCODE_ENTER) return false
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) strayOk = SystemClock.uptimeMillis() - frontAt < SETTLE_MS
+        val s = strayOk
+        if (event.action == KeyEvent.ACTION_UP) strayOk = false
+        return s
+    }
+
     override fun onPause() {
+        pressed = null
         cancelTrailer()
         stopSaver()
         DiagSender.flushFrames()
@@ -318,6 +342,7 @@ class HomeActivity : TvActivity() {
         if (onPill) { if (k == KeyEvent.KEYCODE_DPAD_DOWN) leavePill(true); return true }
         if (fullShelf) {
             val n = items.size
+            pressed = null // moving on takes back an OK that has not opened anything yet
             when (k) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> if (f == secondary) primary.requestFocus() else if (n > 1) show((index - 1 + n) % n, 450)
                 KeyEvent.KEYCODE_DPAD_RIGHT -> if (f == primary) secondary.requestFocus() else if (n > 1) show((index + 1) % n, 450)
@@ -447,8 +472,8 @@ class HomeActivity : TvActivity() {
 
         primary.id = View.generateViewId()
         secondary.id = View.generateViewId()
-        primary.setOnClickListener { items.getOrNull(index)?.let { open(it, play = true) } }
-        secondary.setOnClickListener { items.getOrNull(index)?.let { open(it, play = false) } }
+        primary.setOnClickListener { press(play = true) }
+        secondary.setOnClickListener { press(play = false) }
 
         // the app grid; its first row sits on the glass shelf
         // fades as separate pieces: nothing in it overlaps, and a full-size layer per frame at 4K is what made it stutter
@@ -780,9 +805,9 @@ class HomeActivity : TvActivity() {
     }
 
     private fun take(list: List<ShelfItem>) {
-        val keep = items.getOrNull(index)?.id
-        items = list
-        index = list.indexOfFirst { it.id == keep }.coerceAtLeast(0)
+        val at = Shelf.keep(items.getOrNull(index), index, list, hold = fullShelf)
+        items = at.first
+        index = at.second
         list.take(3).forEach { images?.loadArt(it.backdrop) { }; it.logo?.let { l -> images?.load(l, pti(LOGO_W)) { } } } // warm the next pictures
         if (showingEvsiu()) show(index, 500)
         chrome()
@@ -837,6 +862,15 @@ class HomeActivity : TvActivity() {
     private var textReady = true
     private var turn = 0
 
+    /** OK on Play (true) or More info (false) while the next title was still coming in: it opens once that title can be read */
+    private var pressed: Boolean? = null
+
+    /** the buttons open the title that stands on the screen, never one that has not appeared yet */
+    private fun press(play: Boolean) {
+        if (!textReady) { pressed = play; return }
+        textOf?.let { open(it, play) }
+    }
+
     /** shows shelf item [i]: its logo goes, the art cross-fades, the glass follows, and the new logo comes with the new picture */
     private fun show(i: Int, fadeMs: Long) {
         val it = items.getOrNull(i)
@@ -865,6 +899,7 @@ class HomeActivity : TvActivity() {
             textReady = true
             showShelfText(it)
             chrome(fadeMs.coerceAtMost(400))
+            pressed?.let { play -> pressed = null; if (fullShelf && top() == null) open(it, play) }
         }
         // the last title's logo has left before this one takes its place
         fun wordsSoon() { val wait = if (old == null) 0L else GONE_MS - (SystemClock.uptimeMillis() - since); if (wait <= 0) words() else main.postDelayed({ words() }, wait) }
@@ -1034,6 +1069,7 @@ class HomeActivity : TvActivity() {
         cancelTrailer()
         val uri = if (play) "evsiu://play/${it.id}" else "evsiu://title/${it.kind}/${it.id}"
         media.pkg?.let { p -> prefs.recents = Dock.recent(prefs.recents, p) }
+        Demo.opened(this, uri)
         val pick = prefs.pendingWho
         if (media.open(WhoIsWatching.wrap(uri, pick)!!) && pick != null) prefs.pendingWho = null
     }
@@ -1045,6 +1081,7 @@ class HomeActivity : TvActivity() {
         lastKey = System.currentTimeMillis()
         // the screensaver: any key only wakes the screen (tvOS), it never also acts on what is underneath
         if (saver != null) { if (event.action == KeyEvent.ACTION_UP) stopSaver(); return true }
+        if (stray(event)) return true
         // Who's watching takes the remote until a profile is picked (or Back keeps the current one)
         val arrow = event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
         if (event.action == KeyEvent.ACTION_DOWN && (arrow || event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER) && !focusOk() && moving == null) { focusTop(); return true }
@@ -1193,8 +1230,9 @@ class HomeActivity : TvActivity() {
         }
 
         override fun onEnded() {
-            // tvOS moves on to the next preview; one title alone goes back to its picture
-            if (items.size > 1 && showingEvsiu() && row == 0 && panel == null) main.postDelayed({ if (!trailer.playing) show((index + 1) % items.size, 900) }, 600)
+            // tvOS moves on to the next preview; one title alone goes back to its picture. Never under the remote: with Play in focus the title
+            // must not change by itself a moment before OK
+            if (items.size > 1 && showingEvsiu() && row == 0 && panel == null && !fullShelf) main.postDelayed({ if (!trailer.playing && !fullShelf) show((index + 1) % items.size, 900) }, 600)
         }
 
         override fun onStopped(report: Map<String, Any?>) {
@@ -1523,6 +1561,7 @@ class HomeActivity : TvActivity() {
 
     companion object {
         const val ADVANCE_MS = 9000L
+        const val SETTLE_MS = 600L
         /** two Home presses this close together open the app switcher */
         const val DOUBLE_HOME_MS = 600L
         /** a boot this recent counts as waking the box */
