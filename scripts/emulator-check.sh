@@ -14,12 +14,15 @@ is() {
   local got; for _ in 1 2 3 4 5 6; do got="$(focus)"; [ "$got" = "$want" ] && break; sleep 0.5; done
   if [ "$got" = "$want" ]; then say "ok    ${*:-start} -> $want"; else say "FAIL  ${*:-start} -> wanted '$want', the remote is on '$got'"; fails=$((fails + 1)); shot "fail-$fails"; fi
 }
-opened() { adb logcat -d -s evsiuOpen:I | grep -o '\[.*\]' | tr -d '[]\r' | tr '\n' ' ' | sed 's/ $//'; }
+# everything opened so far, one per line; `seen` lines of it were looked at already (clearing the log right after a line leaves that line in it)
+seen=0
+opened() { adb logcat -d -s evsiuOpen:I | grep -o '\[.*\]' | tr -d '[]\r'; }
+fresh() { opened | tail -n +$((seen + 1)) | tr '\n' ' ' | sed 's/ $//'; }
 # opens WHAT WANT: everything opened since the last look (nothing = "")
 opens() {
-  local got; for _ in 1 2 3 4 5 6; do got="$(opened)"; [ "$got" = "$2" ] && break; sleep 0.5; done
+  local got; for _ in 1 2 3 4 5 6; do got="$(fresh)"; [ "$got" = "$2" ] && break; sleep 0.5; done
   if [ "$got" = "$2" ]; then say "ok    $1 opens '${2:-nothing}'"; else say "FAIL  $1: wanted '$2', it opened '$got'"; fails=$((fails + 1)); shot "fail-$fails"; fi
-  adb logcat -c
+  seen=$(opened | wc -l)
 }
 UP=DPAD_UP; DOWN=DPAD_DOWN; LEFT=DPAD_LEFT; RIGHT=DPAD_RIGHT; OK=DPAD_CENTER
 
@@ -60,7 +63,7 @@ is "evsiu Media" $LEFT $LEFT $LEFT
 is "Resume" $UP; sleep 1; shot 05-top-shelf
 # OK opens the title on the screen: it does not change by itself while the remote is on Play (the row does, every 9 s), and an OK straight
 # after an arrow opens the title that arrow brought
-adb logcat -c; key $OK; first="$(opened)"; n="${first##*/t}"; adb logcat -c
+seen=$(opened | wc -l); key $OK; first="$(fresh)"; n="${first##*/t}"; seen=$(opened | wc -l)
 case "$first" in evsiu://play/t[0-3]) say "ok    Play opens '$first'";; *) say "FAIL  Play opened '$first'"; fails=$((fails + 1)); n=0;; esac
 sleep 22; key $OK; opens "Play 22 s later" "$first"
 adb shell input keyevent $LEFT $OK; opens "Left with OK right behind it" "evsiu://play/t$(( (n + 3) % 4 ))"
