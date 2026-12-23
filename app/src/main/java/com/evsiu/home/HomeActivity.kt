@@ -421,10 +421,10 @@ class HomeActivity : TvActivity() {
 
         // the shelf full screen: caption, logo (or title), facts, badges, buttons, page dots
         shelfBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; alpha = 0f; visibility = View.INVISIBLE }
-        caption = text(25f, 0xB3FFFFFF.toInt())
+        caption = text(25f, 0xD9FFFFFF.toInt()).apply { halo(u) }
         shelfLogo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true; maxHeight = pti(190f); maxWidth = pti(LOGO_W) }
-        title = text(76f, 0xFFFFFFFF.toInt(), display()).apply { maxLines = 2; maxWidth = pti(900f) }
-        meta = text(27f, 0xD9FFFFFF.toInt())
+        title = text(76f, 0xFFFFFFFF.toInt(), display()).apply { maxLines = 2; maxWidth = pti(900f); halo(u) }
+        meta = text(27f, 0xF2FFFFFF.toInt()).apply { halo(u) }
         badges = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         primary = pill("Resume")
         secondary = pill("More info")
@@ -994,7 +994,7 @@ class HomeActivity : TvActivity() {
             badges.addView(text(19f, 0xE6FFFFFF.toInt()).apply {
                 text = b
                 setPadding(pti(10f), pti(5f), pti(10f), pti(5f))
-                background = GradientDrawable().apply { cornerRadius = pt(6f); setStroke(maxOf(1, pti(1.5f)), 0x99FFFFFF.toInt()) }
+                background = GradientDrawable().apply { cornerRadius = pt(6f); setColor(0x59000000); setStroke(maxOf(1, pti(1.5f)), 0x99FFFFFF.toInt()) }
             }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = pti(10f) })
         }
         primary.text = if ((it.progress ?: 0.0) > 0.0) "Resume" else "Play"
@@ -1306,6 +1306,12 @@ class HomeActivity : TvActivity() {
             closeTileMenu()
             try { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + a.pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
         }
+        // tvOS' Delete App: the box asks to confirm, and only for apps somebody installed
+        val own = try { packageManager.getApplicationInfo(a.pkg, 0).flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0 } catch (_: Exception) { false }
+        if (own && !isEvsiu(a.pkg)) choices += "Delete app" to {
+            closeTileMenu()
+            try { startActivity(Intent(Intent.ACTION_DELETE, android.net.Uri.parse("package:" + a.pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
+        }
         val m = TileMenu(this, backdrop.scene(window), u, choices)
         tileMenu = m
         menuFrom = t
@@ -1436,7 +1442,7 @@ class HomeActivity : TvActivity() {
         closeSettings()
         closePanel()
         endMove()
-        val v = WhoView(this, backdrop.scene(window), u, images, people, prefs.pendingWho ?: prefs.lastWho) { p ->
+        val v = WhoView(this, backdrop, u, images, people, prefs.pendingWho ?: prefs.lastWho) { p ->
             prefs.lastWho = p.id
             prefs.pendingWho = p.id
             closeWho()

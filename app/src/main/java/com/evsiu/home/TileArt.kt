@@ -276,7 +276,8 @@ class TileArt(val back: Bitmap, val front: Bitmap?, val frost: Frost?) {
         }
 
         private fun done(back: Bitmap, front: Bitmap?): TileArt {
-            val s = thumb(back, front)
+            // the ground alone colours the screen: a mark in it became a dark cloud behind the large mark
+            val s = thumb(back, null)
             return TileArt(gpu(back), front?.let { gpu(it) }, Frost.ofTile(s))
         }
 
@@ -330,7 +331,8 @@ class Frost(val clear: Bitmap, val mid: Bitmap, val soft: Bitmap, private val px
             val b = small(a, W * 2, H * 2)
             val c = small(b, W, H)
             val soft = StackBlur.rich(StackBlur.blur(pixels(c), W, H, 9))
-            val s = bitmap(soft, W, H)
+            // twice as fine as the numbers need: stretched over a whole 4K screen a coarser one shows its grid
+            val s = bitmap(StackBlur.rich(StackBlur.blur(pixels(b), W * 2, H * 2, 18)), W * 2, H * 2)
             Frost(
                 bitmap(StackBlur.rich(StackBlur.blur(pixels(a), CLEAR_W, CLEAR_H, 2, 2)), CLEAR_W, CLEAR_H),
                 bitmap(StackBlur.rich(StackBlur.blur(pixels(b), W * 2, H * 2, 7)), W * 2, H * 2),

@@ -28,7 +28,8 @@ import com.evsiu.home.core.home.GlassMesh
  * the thick rounded edge with a trace of colour fringe (core/home/GlassMesh.kt), then lit: a crisp bright rim where the edge faces
  * the light, a soft glow inside it, a shade on the far side and a soft shadow under it all. The picture stays where it is while
  * the glass moves over it. Three kinds: clear (the app row, the capsules), [GlassView.strong] (panels and menus with text:
- * more blur, a dark tint) and full-screen sheets (radius 0: no edge).
+ * more blur, a dark tint), and full-screen sheets (radius 0: no edge) with the frosted panel that lies on one (an open folder: whatever
+ * is behind is only colour, so it never mixes with the apps on it).
  */
 class Backdrop(start: Frost? = null) {
     var frost: Frost? = start
@@ -95,7 +96,7 @@ class Backdrop(start: Frost? = null) {
 }
 
 @SuppressLint("ViewConstructor")
-class GlassView(context: Context, private val backdrop: Backdrop, private val radius: Float, private val strong: Boolean = false, private val text: Boolean = false) : View(context) {
+class GlassView(context: Context, private val backdrop: Backdrop, private val radius: Float, private val strong: Boolean = false, private val text: Boolean = false, private val frosted: Boolean = false) : View(context) {
     /** a full-screen sheet: no edge, so nothing to bend or to light */
     private val flat = radius <= 0f
     private val meshes = !flat && Build.VERSION.SDK_INT >= 29 // the first Android whose drawing chip takes triangles
@@ -209,7 +210,9 @@ class GlassView(context: Context, private val backdrop: Backdrop, private val ra
         val rw = rootView.width.coerceAtLeast(1); val rh = rootView.height.coerceAtLeast(1)
         val l = f?.luma(at[0].toFloat() / rw, at[1].toFloat() / rh, (at[0] + width).toFloat() / rw, (at[1] + height).toFloat() / rh) ?: 0.1
         val bright = ((l - 0.30) / 0.40).coerceIn(0.0, 1.0).toFloat()
-        val (top, bottom) = if (strong) {
+        val (top, bottom) = if (frosted) {
+            argb(0.10f + 0.10f * bright, 0x2A2D35) to argb(0.34f + 0.16f * bright, 0x14161B)
+        } else if (strong) {
             val a = 0.40f + 0.22f * bright
             argb(a - 0.05f, 0x1A1C22) to argb(a + 0.05f, 0x101116)
         } else {
@@ -246,7 +249,7 @@ class GlassView(context: Context, private val backdrop: Backdrop, private val ra
         getLocationInWindow(at)
         val w = width.toFloat(); val h = height.toFloat()
         under?.draw(c)
-        fun of(f: Frost) = if (flat) f.soft else if (strong) f.mid else f.clear
+        fun of(f: Frost) = if (flat || frosted) f.soft else if (strong) f.mid else f.clear
         val p = backdrop.previous
         if (p != null) picture(c, of(p), through)
         backdrop.frost?.let { picture(c, of(it), through * (if (p != null) backdrop.mix else 1f)) }

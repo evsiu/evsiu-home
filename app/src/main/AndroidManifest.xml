@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- pictures and Continue watching from the evsiu server -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" /> <!-- the hold menu's Delete app; the box itself asks to confirm -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- the player looks at the connection before it loads a preview; Control Center shows Wi-Fi or wired -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
