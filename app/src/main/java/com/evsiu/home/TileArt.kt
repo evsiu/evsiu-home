@@ -115,6 +115,7 @@ class TileArt(val back: Bitmap, val front: Bitmap?, val frost: Frost?) {
             val b = blank(w, h)
             val c = Canvas(b)
             ground(c, w, h, 0xFF3E424D.toInt(), 0xFF1E2027.toInt())
+            val bare = thumb(b, null)
             val pad = w * 0.075f; val gap = w * 0.035f
             val kw = (w - pad * 2 - gap) / 2; val kh = (h - pad * 2 - gap) / 2
             val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -127,7 +128,7 @@ class TileArt(val back: Bitmap, val front: Bitmap?, val frost: Frost?) {
                 k.front?.let { f -> soft(f)?.let { c.drawBitmap(it, null, r, p) } }
                 c.restore()
             }
-            return done(b, null)
+            return done(b, null, bare)
         }
 
         private fun soft(b: Bitmap): Bitmap? = if (Build.VERSION.SDK_INT >= 26 && b.config == Bitmap.Config.HARDWARE) b.copy(Bitmap.Config.ARGB_8888, false) else b
@@ -275,9 +276,9 @@ class TileArt(val back: Bitmap, val front: Bitmap?, val frost: Frost?) {
             front?.let { c.drawBitmap(it, null, r, p) }
         }
 
-        private fun done(back: Bitmap, front: Bitmap?): TileArt {
+        private fun done(back: Bitmap, front: Bitmap?, bare: Bitmap? = null): TileArt {
             // the ground alone colours the screen: a mark in it became a dark cloud behind the large mark
-            val s = thumb(back, null)
+            val s = bare ?: thumb(back, null)
             return TileArt(gpu(back), front?.let { gpu(it) }, Frost.ofTile(s))
         }
 

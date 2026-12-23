@@ -12,6 +12,7 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
+import android.graphics.RenderNode
 import android.graphics.Shader
 import android.os.Build
 import android.os.Handler
@@ -139,6 +140,12 @@ class GlassView(context: Context, private val backdrop: Backdrop, private val ra
         true
     }
 
+    /** parts that look the same in every frame until the picture, the place or the size changes: recorded once, then only replayed */
+    private val lower = Kept("glass-under")
+    private val upper = Kept("glass-over")
+    private val now = Kept("glass-now")
+    private val before = Kept("glass-before")
+
     init { setWillNotDraw(false) }
 
     private var throughTo = 1f
@@ -194,6 +201,7 @@ class GlassView(context: Context, private val backdrop: Backdrop, private val ra
             channels = Array(3) { i -> GlassMesh.colors(e, 0xFF0000 shr (8 * i), FloatArray(depths.size) { if (it == 0) 0f else 1f }) }
             under = GlassLight.shadow(fw, fh, radius, pt)
             over = GlassLight.edge(fw, fh, radius, pt, if (strong) 0.6f else 1f)
+            lower.drop(); upper.drop(); now.drop(); before.drop()
         } else if (!flat) {
             rim.strokeWidth = maxOf(1.5f, 1.5f * pt)
             rim.shader = LinearGradient(0f, 0f, 0f, fh, intArrayOf(0x8CFFFFFF.toInt(), 0x2EFFFFFF, 0x1AFFFFFF, 0x33FFFFFF), floatArrayOf(0f, 0.25f, 0.75f, 1f), Shader.TileMode.CLAMP)
@@ -228,6 +236,12 @@ class GlassView(context: Context, private val backdrop: Backdrop, private val ra
         return BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(matrix) }
     }
 
+    /** a picture at full strength is replayed from [kept]; only a fading one is worked out again in each frame */
+    private fun whole(c: Canvas, kept: Kept, b: Bitmap, alpha: Float) {
+        if (alpha < 0.996f || !meshes) picture(c, b, alpha)
+        else kept.draw(c, width.toFloat(), height.toFloat(), b, at[0], at[1]) { picture(it, b, 1f) }
+    }
+
     private fun picture(c: Canvas, b: Bitmap, alpha: Float) {
         if (alpha <= 0.004f) return
         val s = shader(b)
@@ -248,11 +262,11 @@ class GlassView(context: Context, private val backdrop: Backdrop, private val ra
         if (width == 0 || height == 0) return
         getLocationInWindow(at)
         val w = width.toFloat(); val h = height.toFloat()
-        under?.draw(c)
+        under?.let { u -> lower.draw(c, w, h, null, 0, 0) { u.draw(it) } }
         fun of(f: Frost) = if (flat || frosted) f.soft else if (strong) f.mid else f.clear
         val p = backdrop.previous
-        if (p != null) picture(c, of(p), through)
-        backdrop.frost?.let { picture(c, of(it), through * (if (p != null) backdrop.mix else 1f)) }
+        if (p != null) whole(c, before, of(p), through) else before.drop()
+        backdrop.frost?.let { whole(c, now, of(it), through * (if (p != null) backdrop.mix else 1f)) }
         body.shader = null; adds.shader = null
         if (flat) { c.drawColor(SHEET); return }
         c.drawRoundRect(0f, 0f, w, h, radius, radius, veil)
@@ -262,7 +276,7 @@ class GlassView(context: Context, private val backdrop: Backdrop, private val ra
             spill.shader = RadialGradient(glowX, h * 0.5f, r, intArrayOf(argb(a, glowColor), argb(a * 0.45f, glowColor), argb(0f, glowColor)), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
             c.drawRoundRect(0f, 0f, w, h, radius, radius, spill)
         }
-        for (l in over) l.draw(c)
+        if (over.isNotEmpty()) upper.draw(c, w, h, null, 0, 0) { for (l in over) l.draw(it) }
         if (!meshes) { val i = rim.strokeWidth / 2; c.drawRoundRect(i, i, w - i, h - i, radius, radius, rim) }
     }
 
@@ -276,6 +290,28 @@ class GlassView(context: Context, private val backdrop: Backdrop, private val ra
             fun ch(s: Int): Int { val x = (a ushr s) and 255; val y = (b ushr s) and 255; return ((x + (y - x) * k).toInt()) shl s }
             return ch(24) or ch(16) or ch(8) or ch(0)
         }
+    }
+}
+
+/** a piece of drawing recorded for the drawing chip and replayed until [draw] is asked for another picture, place or size */
+private class Kept(private val name: String) {
+    private var node: Any? = null
+    private var of: Any? = null
+    private var x = 0
+    private var y = 0
+
+    fun drop() { of = null; if (Build.VERSION.SDK_INT >= 29) (node as? RenderNode)?.discardDisplayList() }
+
+    fun draw(c: Canvas, w: Float, h: Float, what: Any?, atX: Int, atY: Int, record: (Canvas) -> Unit) {
+        if (Build.VERSION.SDK_INT < 29 || !c.isHardwareAccelerated) { record(c); return }
+        val n = node as? RenderNode ?: RenderNode(name).also { it.setClipToBounds(false); node = it }
+        if (!n.hasDisplayList() || of !== what || x != atX || y != atY) {
+            n.setPosition(0, 0, w.toInt(), h.toInt())
+            val r = n.beginRecording()
+            try { record(r) } finally { n.endRecording() }
+            of = what; x = atX; y = atY
+        }
+        c.drawRenderNode(n)
     }
 }
 
