@@ -22,7 +22,9 @@ must be opened once first.
 - CI (`.github/workflows/android.yml`): `:core:test`, `:app:lintRelease`, `:app:assembleRelease`, signed with the same
   keystore as evsiu Media (4 repo secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
   ANDROID_KEY_PASSWORD). Pushes to `main` update the `home-latest` prerelease (`evsiu-home.apk` + `SHA256SUMS-home`).
-- Version code = 1000 + run number (the old repo's builds reached ~300; an update must have a higher code).
+- Version: people see evsiu Media's release number, the same on every device; a build between releases adds its run number for the
+  logs (`0.18.8-41`). Each evsiu Media release builds evsiu Home again from `home-latest`'s code under its own number, so every
+  change merged here goes out with the next release. Version code = minutes since 1970 (an update must have a higher code).
 - Every push also runs on an emulated Android 11 TV (`scripts/emulator-check.sh`: remote keys, focus after each press,
   photos of every page); `home-latest` only moves when that passes.
 - Core tests without Gradle or network: `GRADLE_HOME=/opt/gradle core/localtest/run-local-tests.sh`.

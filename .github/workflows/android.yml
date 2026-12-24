@@ -6,7 +6,10 @@
 # Publishing: every push to main that also passes the emulator check moves the rolling prerelease "home-latest" (assets evsiu-home.apk + SHA256SUMS-home);
 # tags v* make a versioned release. The box gets it from evsiu Media's server (/api/app/android/latest?engine=home),
 # which serves the file placed in its APK folder.
-# Version code = 1000 + run number: builds from the old evsiu-cinema repo went up to ~300, so new builds must count higher.
+# Version: the number people see is evsiu Media's release number, the same on every device ("0.18.8"); a build between releases adds
+# its run number for the logs ("0.18.8-41"). Every evsiu Media release builds evsiu Home again from home-latest's code under that
+# release's number (evsiu-cinema, .github/workflows/android.yml), so both apps always update together.
+# Version code = minutes since 1970, in both places: a later build always counts higher, whichever repo made it (older ones: ~1040).
 name: evsiu Home app
 
 on:
@@ -42,9 +45,13 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.2" "build-tools;36.0.0" > /dev/null
       - name: Version
         id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          code=$((1000 + GITHUB_RUN_NUMBER))
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then name="${GITHUB_REF_NAME#v}"; else name="1.0.${GITHUB_RUN_NUMBER}"; fi
+          code=$(($(date +%s) / 60))
+          release=$(gh api repos/evsiu/evsiu-cinema/releases/latest --jq .tag_name || true)
+          [[ "$release" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::could not read evsiu Media's newest release ('$release')"; exit 1; }
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then name="${GITHUB_REF_NAME#v}"; else name="${release#v}-${GITHUB_RUN_NUMBER}"; fi
           echo "name=$name" >> "$GITHUB_OUTPUT"
           { echo "EVSIU_VERSION_NAME=$name"; echo "EVSIU_VERSION_CODE=$code"; } >> "$GITHUB_ENV"
       - name: Release keystore from secrets

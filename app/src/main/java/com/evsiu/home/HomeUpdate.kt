@@ -45,6 +45,8 @@ object HomeUpdate {
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "evsiu-home-update").also { it.isDaemon = true } }
     private val listeners = LinkedHashSet<(State) -> Unit>()
 
+    /** this build's version name, known from the first check on (an offer names its version only when people see a new number) */
+    @Volatile private var installed = ""
     @Volatile var state: State = State.Idle
         private set
 
@@ -62,6 +64,7 @@ object HomeUpdate {
         if (state is State.Checking || state is State.Downloading || state is State.Installing) return
         val sp = app.getSharedPreferences("evsiu-home", Context.MODE_PRIVATE)
         if (!AppUpdate.shouldCheck(System.currentTimeMillis(), sp.getLong("updateCheck", 0L), force)) return
+        installed = installedName(app)
         val before = state
         set(State.Checking)
         io.execute {
@@ -188,8 +191,8 @@ object HomeUpdate {
     fun label(s: State): String = when (s) {
         is State.Idle -> "Check for updates"
         is State.Checking -> "Checking…"
-        is State.UpToDate -> "Up to date (${s.name})"
-        is State.Available -> "Update to ${s.info.versionName}"
+        is State.UpToDate -> "Up to date"
+        is State.Available -> AppUpdate.offeredVersion(s.info.versionName, installed).let { if (it.isEmpty()) "Update available" else "Update to $it" }
         is State.Downloading -> "Downloading… ${s.percent.coerceAtLeast(0)} %"
         is State.NeedsPermission -> "Allow \"Install unknown apps\" for evsiu Home, then come back"
         is State.Installing -> "Confirm on the next screen"
