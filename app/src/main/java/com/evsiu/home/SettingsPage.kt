@@ -14,6 +14,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import com.evsiu.home.core.AppUpdate
 import com.evsiu.home.core.home.Aerials
 import com.evsiu.home.core.home.DevShortcut
 import com.evsiu.home.core.home.DevShortcuts
@@ -236,7 +237,7 @@ class SettingsPage(
 
     /** evsiu Home's own update (HomeUpdate.kt): the row shows where it is; OK checks, or installs what was found */
     private fun update() {
-        updateRow = row(R.drawable.g_update, "Software update", "evsiu Home ${HomeUpdate.installedName(a)}. New versions come from your own server.", HomeUpdate.label(HomeUpdate.state), below = true) {
+        updateRow = row(R.drawable.g_update, "Software update", "${"evsiu Home ${AppUpdate.shownVersion(HomeUpdate.installedName(a))}".trim()}. New versions come from your own server.", HomeUpdate.label(HomeUpdate.state), below = true) {
             when (val s = HomeUpdate.state) {
                 is HomeUpdate.State.Available, is HomeUpdate.State.NeedsPermission, is HomeUpdate.State.Installing -> HomeUpdate.install(a)
                 is HomeUpdate.State.Checking, is HomeUpdate.State.Downloading -> Unit
